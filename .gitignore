@@ -1,65 +1,41 @@
-# Environment / secrets
+# Environment and secrets
 .env
-backend/.env
+.env.*
+!.env.example
 
 # Runtime data
-backend/var/
+/var/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
 
-# Frontend dependencies / caches
-frontend/node_modules/
-frontend/.tsbuildinfo
+# Build output and dependencies
+/rust/target/
+/app/dist/
+node_modules/
 
-# OS / editors
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
+# Test output
+playwright-report/
+test-results/
 
 # Logs
 *.log
 
-# Python bytecode and caches
-__pycache__/
-*.py[cod]
-*$py.class
+# Coding assistants
+.agents/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.github/modernize/
+CLAUDE.local.md
 
-# Python test/tool caches
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.pyre/
-.pytype/
-.hypothesis/
-
-# Coverage
-.coverage
-.coverage.*
-htmlcov/
-coverage.xml
-
-# Virtual environments
-.venv/
-venv/
-env/
-ENV/
-
-# Python packaging
-build/
-dist/
-*.egg-info/
-.eggs/
-
-# Playwright / E2E artifacts
-playwright-report/
-test-results/
-
-# OS/editor temporary files
+# Editors and operating systems
+.idea/
+.vscode/
 *.swp
 *.swo
 *~
-
-# Generated frontend assets
-frontend/public/assets/
+.DS_Store
+Thumbs.db
+desktop.ini

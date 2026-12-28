@@ -1,2 +1,5 @@
-# Run hourly; adjust the project path for your host installation.
-17 * * * * cd /opt/ECHO && /usr/bin/php backend/bin/cleanup.php >/dev/null 2>&1
+# Run hourly; adjust the project path for your installation.
+17 * * * * cd /opt/ECHO && /usr/bin/docker compose exec -T echo /echo-server cleanup >/dev/null 2>&1
+
+# Without Docker, point the command at the same database as the server:
+# 17 * * * * ECHO_DSN=sqlite:/var/lib/echo/echo.sqlite /opt/ECHO/echo-server cleanup >/dev/null 2>&1

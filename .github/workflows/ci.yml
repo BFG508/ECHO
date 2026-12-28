@@ -2,56 +2,125 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  unit-and-race:
-    runs-on: ubuntu-latest
+  lint:
+    name: Format, Clippy and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install PHP SQLite extension
-        run: sudo apt-get update && sudo apt-get install -y php-sqlite3
-      - name: Install frontend dependencies reproducibly
-        working-directory: frontend
-        run: npm ci --no-audit --no-fund
-      - name: Build frontend
-        working-directory: frontend
-        run: npm run build
-      - name: PHP syntax
-        run: find backend -name '*.php' -print0 | xargs -0 -n1 php -l
-      - name: Backend tests and fuzz checks
-        run: php backend/tests/run.php
-      - name: Burn-after-reveal race test
-        run: php backend/tests/concurrency.php
-      - name: Frontend crypto/property tests
-        working-directory: frontend
-        run: node --test tests/*.test.mjs
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      - run: make lint
+      - run: cargo check --workspace --all-targets --locked --manifest-path rust/Cargo.toml
+
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      - name: Client build, types and cryptography tests
+        run: npm ci --prefix app --no-audit --no-fund && npm test --prefix app
+      - name: Unit, integration, concurrency and security regression tests
+        run: >-
+          cargo test --locked --manifest-path rust/Cargo.toml
+          --lib --bins --test unit --test integration --test regression
 
   e2e:
-    runs-on: ubuntu-latest
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-python@v5
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          python-version: '3.12'
-      - name: Install PHP SQLite extension
-        run: sudo apt-get update && sudo apt-get install -y php-sqlite3
-      - name: Build frontend
-        working-directory: frontend
-        run: npm ci --no-audit --no-fund && npm run build
-      - name: Install Playwright 1.62.0
-        run: pip install 'playwright==1.62.0'
-      - name: Install Playwright browsers
-        run: python -m playwright install --with-deps chromium firefox webkit
-      - name: Cross-browser E2E and accessibility smoke tests
-        run: python tests/e2e/test_echo.py
+          workspaces: rust
+      - run: npm ci --prefix tests/e2e --no-audit --no-fund
+      - run: node tests/e2e/node_modules/playwright/cli.js install --with-deps chromium firefox webkit
+      - run: make test-e2e
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-machete@0.10.1
+      - run: make audit
+
+  docker:
+    name: Container image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start
+        run: docker compose up --build --detach --wait --wait-timeout 60
+      - name: Verify the running container
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/health
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/assets/main.js
+          docker compose exec -T echo /echo-server cleanup
+          test "$(docker compose exec -T echo /echo-server healthcheck; echo $?)" = 0
+          docker image inspect --format 'user={{.Config.User}} bytes={{.Size}}' "$(docker compose images --quiet echo)"
+      - name: Restart keeps the data volume usable
+        run: docker compose restart && docker compose up --detach --wait --wait-timeout 60
+      - if: failure()
+        run: docker compose logs

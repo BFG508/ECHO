@@ -1,10 +1,10 @@
-.git
-.github
-frontend/node_modules
-frontend/.npm
-backend/var
-*.sqlite
-*.sqlite-wal
-*.sqlite-shm
-*.zip
-.DS_Store
+# Only the inputs of the image build are sent to Docker.
+*
+!VERSION
+!app
+!rust
+app/node_modules
+app/dist
+rust/target
+**/.env*
+**/*.sqlite*

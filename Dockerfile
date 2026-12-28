@@ -1,32 +1,47 @@
-FROM php:8.4.24-apache-bookworm@sha256:e5ac6e34e05ef2ce1953cef75416c44b6d675fdaa64fe9d2b3c3ae7ee061bbce
+# syntax=docker/dockerfile:1
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libsqlite3-dev \
-    && docker-php-ext-install pdo_sqlite \
-    && a2enmod rewrite headers \
-    && rm -rf /var/lib/apt/lists/*
+# 1. Web client. The output is plain files, so it is built once on the host platform.
+FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS app
+WORKDIR /src/app
+COPY app/package.json app/package-lock.json ./
+RUN npm ci --no-audit --no-fund --ignore-scripts
+COPY app/ ./
+RUN npm run build
 
-ENV APACHE_DOCUMENT_ROOT=/var/www/echo/backend/public \
-    ECHO_APP_ENV=production \
-    ECHO_DSN=sqlite:/var/lib/echo/echo.sqlite
+# 2. Server, linked statically against musl.
+FROM rust:1.100.0-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS server
+RUN apk add --no-cache musl-dev
+WORKDIR /src
+COPY VERSION ./
+COPY rust/Cargo.toml rust/Cargo.lock rust/build.rs rust/
+COPY rust/migrations/ rust/migrations/
+COPY rust/src/ rust/src/
+# Cargo.toml names the test targets, which must exist but are not compiled here.
+RUN mkdir -p tests/unit tests/integration tests/red_team tests/e2e /out/data \
+    && touch tests/unit/main.rs tests/integration/main.rs tests/red_team/regression.rs tests/e2e/echo.rs \
+    && cargo build --release --locked --manifest-path rust/Cargo.toml --bin echo-server \
+    && cp rust/target/release/echo-server /out/echo-server
 
-WORKDIR /var/www/echo
-COPY . /var/www/echo
+# 3. Runtime: the executable and the client. No shell, package manager or language runtime.
+FROM scratch
+COPY --from=server /out/echo-server /echo-server
+COPY --from=app /src/app/dist /srv/echo
+# 33 is www-data, which owned the data volume in the PHP image. Keeping it lets
+# existing volumes work without changing file ownership.
+COPY --from=server --chown=33:33 /out/data /var/lib/echo
 
-RUN sed -ri -e "s!/var/www/html!${APACHE_DOCUMENT_ROOT}!g" \
-        /etc/apache2/sites-available/*.conf \
-        /etc/apache2/apache2.conf \
-        /etc/apache2/conf-available/*.conf \
-    && printf '<Directory "%s">\nAllowOverride All\nRequire all granted\n</Directory>\n' "${APACHE_DOCUMENT_ROOT}" > /etc/apache2/conf-available/echo.conf \
-    && a2enconf echo \
-    && sed -ri 's/^ServerTokens .*/ServerTokens Prod/; s/^ServerSignature .*/ServerSignature Off/' /etc/apache2/conf-available/security.conf \
-    && printf 'expose_php=Off\ndisplay_errors=Off\nlog_errors=On\nsession.use_cookies=0\n' > /usr/local/etc/php/conf.d/echo.ini \
-    && mkdir -p /var/lib/echo \
-    && chown -R www-data:www-data /var/lib/echo \
-    && chown -R root:root /var/www/echo
+ENV ECHO_APP_ENV=production \
+    ECHO_BIND_ADDR=0.0.0.0:8080 \
+    ECHO_DSN=sqlite:/var/lib/echo/echo.sqlite \
+    ECHO_STATIC_DIR=/srv/echo
 
+USER 33:33
 VOLUME ["/var/lib/echo"]
-EXPOSE 80
+EXPOSE 8080
+STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD php -r '$r=@file_get_contents("http://127.0.0.1/api/health"); exit($r !== false && str_contains($r, "\"status\":\"ok\"") ? 0 : 1);'
+    CMD ["/echo-server", "healthcheck"]
+
+ENTRYPOINT ["/echo-server"]
+CMD ["serve"]

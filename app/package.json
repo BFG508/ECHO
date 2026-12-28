@@ -1,0 +1,14 @@
+{
+  "name": "echo-app",
+  "version": "1.1.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/clean-dist.mjs && node scripts/bundle-qrcode.mjs && tsc -p tsconfig.json && node scripts/finish-dist.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test \"../tests/unit/*.test.mjs\""
+  },
+  "devDependencies": {
+    "typescript": "5.8.3"
+  }
+}

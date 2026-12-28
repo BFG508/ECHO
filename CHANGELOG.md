@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Replaced the PHP and Apache backend with a single Rust executable. The HTTP API, environment variables, database schema and encrypted format are unchanged. [docs/MIGRATION.md](docs/MIGRATION.md) lists the small differences, and [docs/DATABASE.md](docs/DATABASE.md) explains upgrade and rollback.
+- The container image no longer includes a shell or a language runtime, runs as an unprivileged user, and listens on port 8080 instead of 80.
+- Expiry is checked after the database lock is acquired, so waiting requests can no longer reveal a message that has just expired.
+- Identifiers and other fields that end in a newline are now rejected.
+- Added limits for open connections, slow clients and shutdown, and a `healthcheck` command.
+- Static files are compressed and revalidated.
+- The client checks the shape of server responses and is built into `app/dist` only; generated files are no longer committed.
+- Links created by 1.1.2 and its databases are covered by tests, as are reveals that race across server processes.
+- Reorganized the repository into `rust/`, `app/` and `tests/`. Tests are written in Rust, and in JavaScript for the client. PHP and Python are no longer used.
+
 ## 1.1.2 — Stable Prototype
 
 - Added blocking PER Coding Style enforcement for PHP in CI.

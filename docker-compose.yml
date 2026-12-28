@@ -2,12 +2,17 @@ services:
   echo:
     build: .
     ports:
-      - "8080:80"
+      - "8080:8080"
     environment:
       ECHO_APP_ENV: production
       ECHO_DSN: sqlite:/var/lib/echo/echo.sqlite
+      ECHO_ALLOWED_ORIGINS: ${ECHO_ALLOWED_ORIGINS:-}
       ECHO_RATE_LIMIT_SECRET: ${ECHO_RATE_LIMIT_SECRET:-prototype-only-change-this-rate-limit-secret-before-public-use}
       ECHO_TRUSTED_PROXIES: ${ECHO_TRUSTED_PROXIES:-}
+      ECHO_CREATE_LIMIT: ${ECHO_CREATE_LIMIT:-20}
+      ECHO_REVEAL_LIMIT: ${ECHO_REVEAL_LIMIT:-60}
+      ECHO_RATE_WINDOW_SECONDS: ${ECHO_RATE_WINDOW_SECONDS:-60}
+      ECHO_MAX_CIPHERTEXT_CHARS: ${ECHO_MAX_CIPHERTEXT_CHARS:-100000}
       ECHO_ENABLE_HSTS: ${ECHO_ENABLE_HSTS:-false}
       ECHO_LOG_LEVEL: ${ECHO_LOG_LEVEL:-info}
     volumes:
@@ -15,12 +20,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
-      - /var/run/apache2:size=1m,mode=0755
-      - /var/lock/apache2:size=1m,mode=0755
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
-    pids_limit: 128
-    mem_limit: 256m
+    pids_limit: 64
+    mem_limit: 128m
     cpus: 1.0
     restart: unless-stopped
 
