@@ -1,0 +1,12 @@
+[submodule "submodules/cursor-plugins"]
+	path = submodules/cursor-plugins
+	url = https://github.com/cursor/plugins.git
+	shallow = true
+[submodule "submodules/unslop-anything"]
+	path = submodules/unslop-anything
+	url = https://github.com/erkamyaman/unslop-anything.git
+	shallow = true
+[submodule "submodules/unslop-ui"]
+	path = submodules/unslop-ui
+	url = https://github.com/heydamir/unslop.git
+	shallow = true

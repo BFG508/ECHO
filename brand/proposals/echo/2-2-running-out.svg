@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-64 -64 128 128" role="img" aria-label="ECHO">
+  <rect x="-64" y="-64" width="128" height="128" rx="28" fill="#111614"/>
+  <path fill="none" stroke="#eef2ef" stroke-width="10" d="M-20,-8V-24A20,20 0 0 1 20,-24V-8"/>
+  <rect x="-35" y="-13" width="70" height="60" rx="11" fill="#2a4a3f"/>
+  <path fill="#67c9a5" d="M-24,-13H24A11,11 0 0 1 35,-2V2H-18V10H16V24H-18V32H-2V47H-24A11,11 0 0 1 -35,36V-2A11,11 0 0 1 -24,-13Z"/>
+</svg>

@@ -26,6 +26,8 @@ Preserve the following invariants in every change:
 - The master secret must never be sent to the backend, persisted server-side, or written to logs.
 - The backend must remain unable to recover message plaintext from stored data alone.
 - Decrypted, user-controlled content must be rendered as text. Do not introduce `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `srcdoc`, `document.write`, `eval`, or equivalent executable sinks for message content.
+- Keep Trusted Types in the page's content security policy. Build the DOM with `createElement` and `textContent`.
+- New links must keep opening in later releases. Add a fixed sample link to `tests/unit/crypto.test.mjs` for every new format.
 - SQL must be a string literal with bound parameters. Do not use `AssertSqlSafe` or `QueryBuilder` in the server.
 - Do not weaken access-proof validation, expiry/burn semantics, rate limiting, origin/proxy validation, security headers, or cryptographic authentication to make a feature pass.
 - Do not put secrets, plaintext, access proofs, or sensitive request material in logs or error messages.

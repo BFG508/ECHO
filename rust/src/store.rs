@@ -102,6 +102,8 @@ pub struct Store {
 #[derive(FromRow)]
 struct StoredEcho {
     access_token_hash: String,
+    failed_reveals: i64,
+    max_failed_reveals: Option<i64>,
     #[sqlx(flatten)]
     payload: EchoPayload,
 }
@@ -160,7 +162,8 @@ impl Store {
             .await?;
         let inserted = sqlx::query(
             "INSERT INTO echoes (id, ciphertext, iv, access_token_hash, burn_after_reading, \
-             created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+             created_at, expires_at, max_failed_reveals) VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT (id) DO NOTHING",
         )
         .bind(&echo.id)
         .bind(&echo.ciphertext)
@@ -169,6 +172,7 @@ impl Store {
         .bind(echo.burn_after_reading)
         .bind(now)
         .bind(now.saturating_add(echo.expires_in_seconds))
+        .bind(echo.max_failed_reveals)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -178,6 +182,9 @@ impl Store {
 
     /// Returns an authorised echo, deleting it in the same transaction if it is
     /// single-use.
+    ///
+    /// A wrong proof counts against the echo's limit of failed reveals, if it has one,
+    /// and the failure that reaches the limit deletes it.
     ///
     /// `clock` is read after the write lock is held, so time spent waiting for other
     /// writers cannot extend an echo's lifetime.
@@ -194,21 +201,43 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         let stored: Option<StoredEcho> = sqlx::query_as(
-            "SELECT ciphertext, iv, access_token_hash, burn_after_reading, created_at, \
-             expires_at FROM echoes WHERE id = ?",
+            "SELECT ciphertext, iv, access_token_hash, failed_reveals, max_failed_reveals, \
+             burn_after_reading, created_at, expires_at FROM echoes WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
 
-        let payload = stored
-            .filter(|echo| {
-                echo.access_token_hash
-                    .as_bytes()
-                    .ct_eq(presented_hash.as_bytes())
-                    .into()
-            })
-            .map(|echo| echo.payload);
+        let Some(stored) = stored else {
+            tx.commit().await?;
+            return Ok(None);
+        };
+        let authorised: bool = stored
+            .access_token_hash
+            .as_bytes()
+            .ct_eq(presented_hash.as_bytes())
+            .into();
+        if !authorised {
+            if let Some(limit) = stored.max_failed_reveals {
+                if stored.failed_reveals.saturating_add(1) >= limit {
+                    sqlx::query("DELETE FROM echoes WHERE id = ?")
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?;
+                } else {
+                    sqlx::query(
+                        "UPDATE echoes SET failed_reveals = failed_reveals + 1 WHERE id = ?",
+                    )
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
+            tx.commit().await?;
+            return Ok(None);
+        }
+
+        let payload = Some(stored.payload);
         if let Some(payload) = &payload {
             if payload.burn_after_reading {
                 sqlx::query("DELETE FROM echoes WHERE id = ?")

@@ -1,11 +1,29 @@
-# Environment and secrets
+# Environment, credentials and keys
 .env
 .env.*
 !.env.example
+.aws/
+.azure/
+.gcloud/
+.kube/
+.ssh/
+/secrets/
+.netrc
+.npmrc
+.pypirc
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
 
 # Runtime data
 /var/
 *.sqlite
+*.sqlite3
+*.sqlite-journal
 *.sqlite-shm
 *.sqlite-wal
 
@@ -13,26 +31,52 @@
 /rust/target/
 /app/dist/
 node_modules/
+*.rs.bk
+*.tsbuildinfo
 
 # Test output
+coverage/
 playwright-report/
 test-results/
+/rust/proptest-regressions/
 
-# Logs
+# Logs and temporary files
 *.log
+*.tmp
+*.bak
+*.orig
+*.rej
 
-# Coding assistants
+# Coding assistants. AI.md, AGENTS.md, CLAUDE.md and GEMINI.md are tracked.
+.agent/
 .agents/
+.aider*
+.antigravity/
 .claude/
+.cline/
+.codeium/
 .codex/
+.continue/
 .cursor/
+.cursorignore
+.cursorrules
 .gemini/
 .github/modernize/
+.hermes/
+.kiro/
+.opencode/
+.roo/
+.unslop-anything/
+.windsurf/
 CLAUDE.local.md
 
 # Editors and operating systems
+.fleet/
 .idea/
+.metals/
+.vs/
 .vscode/
+.zed/
 *.swp
 *.swo
 *~

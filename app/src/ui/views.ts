@@ -1,18 +1,24 @@
 import { ApiError, createEcho, revealEcho } from '../api/client.js';
 import {
+  accessTokenFor,
   decryptEcho,
-  deriveAccessToken,
+  deriveEchoKeys,
   encodedPayloadByteLength,
   encryptEcho,
   formatShareFragment,
+  MAX_FAILED_REVEALS,
   maxPlaintextBytes,
+  minPassphraseCharacters,
+  normalizePassphrase,
   parseShareFragment,
 } from '../crypto/echoCrypto.js';
-import type { ShareSecrets } from '../types/echo.js';
+import type { CreateEchoResponse, RevealEchoResponse, ShareSecrets } from '../types/echo.js';
 import { clear, copyText, element, setBusy } from './dom.js';
 import { renderQr } from './qr.js';
 import { startCountdown } from './time.js';
+import { createTrace } from './trace.js';
 
+const DEFAULT_EXPIRATION = 86400;
 const EXPIRATIONS = new Map<number, string>([
   [300, '5 minutes'],
   [3600, '1 hour'],
@@ -26,14 +32,17 @@ function statusBox(kind: 'error' | 'success' | 'info', message: string): HTMLDiv
   return box;
 }
 
-function readableError(error: unknown): string {
+function readableError(error: unknown, withPassphrase = false): string {
   if (error instanceof ApiError) {
+    if (error.status === 404 && withPassphrase) {
+      return `The passphrase is wrong, or this echo has expired or has already been opened. After ${MAX_FAILED_REVEALS} wrong passphrases the server deletes it.`;
+    }
     if (error.status === 404) return 'This echo does not exist, has expired, or has already been opened.';
-    if (error.status === 429) return 'Too many requests. Please try again shortly.';
+    if (error.status === 429) return 'Too many requests came from your network. Wait a moment and try again.';
     return error.message;
   }
   if (error instanceof Error) return error.message;
-  return 'Something went wrong.';
+  return 'ECHO could not finish this step. Reload the page and try again.';
 }
 
 function buildShareUrl(secrets: ShareSecrets): string {
@@ -54,92 +63,152 @@ function focusView(root: HTMLElement): void {
   window.requestAnimationFrame(() => root.focus({ preventScroll: true }));
 }
 
-function securityBadges(burn: boolean, expiresAt: number): HTMLElement {
-  const list = element('div', 'badges');
-  const encrypted = element('span', 'badge', '🔐 256-bit local secret');
-  const burnBadge = element('span', 'badge', burn ? '🔥 One-time reveal' : '♻️ Reusable until expiry');
-  const expiry = element('span', 'badge badge--timer');
-  expiry.append(document.createTextNode('⏱ '));
-  const countdown = element('span', '', '');
-  expiry.append(countdown);
-  startCountdown(countdown, expiresAt);
-  list.append(encrypted, burnBadge, expiry);
-  return list;
+/** Adds a view to the page: its main column and the security notes beside it. */
+function show(root: HTMLElement, main: HTMLElement): void {
+  const view = element('div', 'view');
+  view.append(main, securityNotes());
+  root.append(view);
+  focusView(root);
+}
+
+function returnToCreate(root: HTMLElement): void {
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  renderCreate(root);
+}
+
+/** A password input with a button that shows or hides what was typed. */
+function passphraseField(id: string, labelText: string, detailText: string): { field: HTMLElement; input: HTMLInputElement } {
+  const field = element('div', 'field');
+  const head = element('div', 'field__head');
+  const label = element('label', 'label', labelText);
+  label.htmlFor = id;
+  const toggle = element('button', 'link-button', 'Show');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-controls', id);
+  // The accessible name contains the visible word, so voice control finds it.
+  toggle.setAttribute('aria-label', 'Show passphrase');
+  const input = element('input', 'input');
+  input.id = id;
+  input.type = 'password';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.setAttribute('autocapitalize', 'off');
+  input.setAttribute('autocorrect', 'off');
+  const detail = element('small', 'field__detail', detailText);
+  detail.id = `${id}-detail`;
+  input.setAttribute('aria-describedby', detail.id);
+  toggle.addEventListener('click', () => {
+    const shown = input.type === 'password';
+    input.type = shown ? 'text' : 'password';
+    toggle.textContent = shown ? 'Hide' : 'Show';
+    toggle.setAttribute('aria-label', shown ? 'Hide passphrase' : 'Show passphrase');
+  });
+  head.append(label, toggle);
+  field.append(head, input, detail);
+  return { field, input };
+}
+
+/** The time an echo has left, drawn and in words, followed by other facts about it. */
+function lifetime(createdAt: number, expiresAt: number, facts: [string, string][]): HTMLElement {
+  const section = element('div', 'lifetime');
+  const trace = createTrace(expiresAt - createdAt);
+  const list = element('dl', 'facts');
+  const addFact = (term: string, text: string): HTMLElement => {
+    const group = element('div');
+    const value = element('dd', '', text);
+    group.append(element('dt', '', term), value);
+    list.append(group);
+    return value;
+  };
+  startCountdown(addFact('Time left', ''), expiresAt, trace.update);
+  for (const [term, text] of facts) addFact(term, text);
+  section.append(trace.node, list);
+  return section;
 }
 
 export function renderCreate(root: HTMLElement): void {
   const generation = nextGeneration();
   clear(root);
 
-  const shell = element('section', 'card');
-  const eyebrow = element('p', 'eyebrow', 'Private by design');
-  const title = element('h1', 'title', 'Send an echo');
+  const shell = element('section');
+  const title = element('h1', 'title', 'Send a message that deletes itself');
   const intro = element(
     'p',
     'lead',
-    'Your message is encrypted in this browser. The server stores only ciphertext and never receives the decryption key.',
+    'This browser encrypts the message and gives you a link. The server stores only the encrypted text and never receives the key.',
   );
 
   const form = element('form', 'form');
+  const messageField = element('div', 'field');
+  const messageHead = element('div', 'field__head');
   const label = element('label', 'label', 'Message');
   label.htmlFor = 'message';
+  const meter = element('span', 'meter');
   const textarea = element('textarea', 'textarea');
   textarea.id = 'message';
   textarea.name = 'message';
-  textarea.rows = 9;
-  textarea.placeholder = 'Write something that should stay private…';
+  textarea.rows = 8;
+  textarea.placeholder = 'Write or paste the message';
   textarea.required = true;
   textarea.autocomplete = 'off';
   textarea.spellcheck = false;
+  messageHead.append(label, meter);
+  messageField.append(messageHead, textarea);
 
-  const meter = element('div', 'meter');
-  const meterText = element('span', 'meter__text', `0 / ${maxPlaintextBytes().toLocaleString()} bytes`);
-  meter.append(meterText);
-
-  const options = element('div', 'options');
-  const expiryGroup = element('div', 'field');
-  const expiryLabel = element('label', 'label', 'Expires after');
-  expiryLabel.htmlFor = 'expiry';
-  const select = element('select', 'select');
-  select.id = 'expiry';
-  select.name = 'expiry';
+  const expiryField = element('div', 'field');
+  const expiryLabel = element('span', 'label', 'Expires after');
+  expiryLabel.id = 'expiry-label';
+  const choices = element('div', 'choices');
+  choices.setAttribute('role', 'radiogroup');
+  choices.setAttribute('aria-labelledby', expiryLabel.id);
   for (const [seconds, text] of EXPIRATIONS) {
-    const option = document.createElement('option');
-    option.value = String(seconds);
-    option.textContent = text;
-    if (seconds === 86400) option.selected = true;
-    select.append(option);
+    const choice = element('label', 'choice');
+    const input = element('input');
+    input.type = 'radio';
+    input.name = 'expiry';
+    input.value = String(seconds);
+    input.checked = seconds === DEFAULT_EXPIRATION;
+    choice.append(input, element('span', '', text));
+    choices.append(choice);
   }
-  expiryGroup.append(expiryLabel, select);
+  expiryField.append(expiryLabel, choices);
 
   const burnLabel = element('label', 'check');
-  const burn = document.createElement('input');
+  const burn = element('input');
   burn.type = 'checkbox';
   burn.checked = true;
   burn.name = 'burn';
   const burnCopy = element('span', 'check__copy');
-  burnCopy.append(
-    element('strong', '', 'Burn after first reveal'),
-    element('small', '', 'Consume the encrypted server copy when it is successfully retrieved once.'),
-  );
+  const burnTitle = element('span', 'label', 'Burn after first reveal');
+  burnTitle.id = 'burn-title';
+  const burnDetail = element('small', '', 'The server deletes its copy the first time someone reveals the message.');
+  burnDetail.id = 'burn-detail';
+  burn.setAttribute('aria-labelledby', burnTitle.id);
+  burn.setAttribute('aria-describedby', burnDetail.id);
+  burnCopy.append(burnTitle, burnDetail);
   burnLabel.append(burn, burnCopy);
-  options.append(expiryGroup, burnLabel);
+
+  const passphrase = passphraseField(
+    'passphrase',
+    'Passphrase (optional)',
+    `Give it to the recipient another way, for example by phone. The link alone will not open the echo, and ${MAX_FAILED_REVEALS} wrong passphrases delete it. Use at least ${minPassphraseCharacters()} characters.`,
+  );
 
   const submit = element('button', 'button button--primary', 'Create encrypted link');
   submit.type = 'submit';
   const status = element('div', 'status-slot');
   status.setAttribute('aria-live', 'polite');
 
-  form.append(label, textarea, meter, options, submit, status);
-  shell.append(eyebrow, title, intro, form);
-  root.append(shell, securityNotes());
-  focusView(root);
+  form.append(messageField, expiryField, burnLabel, passphrase.field, submit, status);
+  shell.append(title, intro, form);
+  show(root, shell);
 
   const updateMeter = (): void => {
     const bytes = textarea.value.length === 0 ? 0 : encodedPayloadByteLength(textarea.value);
-    meterText.textContent = `${bytes.toLocaleString()} / ${maxPlaintextBytes().toLocaleString()} bytes`;
+    meter.textContent = `${bytes.toLocaleString('en')} of ${maxPlaintextBytes().toLocaleString('en')} bytes`;
     meter.classList.toggle('meter--over', bytes > maxPlaintextBytes());
   };
+  updateMeter();
   textarea.addEventListener('input', updateMeter);
 
   form.addEventListener('submit', (event) => {
@@ -154,30 +223,40 @@ export function renderCreate(root: HTMLElement): void {
         return;
       }
       if (encodedPayloadByteLength(message) > maxPlaintextBytes()) {
-        status.append(statusBox('error', 'The message is too large after UTF-8 encoding.'));
+        status.append(statusBox('error', 'The message is too long. Shorten it until the counter is within the limit.'));
         return;
+      }
+
+      const secret = passphrase.input.value;
+      if (secret.length > 0) {
+        try {
+          normalizePassphrase(secret);
+        } catch (error) {
+          status.append(statusBox('error', readableError(error)));
+          passphrase.input.focus();
+          return;
+        }
       }
 
       setBusy(submit, true, 'Encrypting…');
       try {
-        const encrypted = await encryptEcho(message);
+        const encrypted = await encryptEcho(message, secret.length > 0 ? secret : undefined);
         if (generation !== renderGeneration) return;
         const created = await createEcho({
-          id: encrypted.id,
+          id: encrypted.secrets.id,
           ciphertext: encrypted.ciphertext,
           iv: encrypted.iv,
           accessTokenHash: encrypted.accessTokenHash,
           burnAfterReading: burn.checked,
-          expiresInSeconds: Number(select.value),
+          expiresInSeconds: Number(new FormData(form).get('expiry')),
+          ...(encrypted.secrets.passphrase ? { maxFailedReveals: MAX_FAILED_REVEALS } : {}),
         });
         if (generation !== renderGeneration) return;
 
         textarea.value = '';
+        passphrase.input.value = '';
         updateMeter();
-        renderCreated(root, {
-          id: encrypted.id,
-          key: encrypted.key,
-        }, burn.checked, created.expiresAt);
+        renderCreated(root, encrypted.secrets, burn.checked, created);
       } catch (error) {
         if (generation !== renderGeneration) return;
         status.append(statusBox('error', readableError(error)));
@@ -187,23 +266,34 @@ export function renderCreate(root: HTMLElement): void {
   });
 }
 
-function renderCreated(root: HTMLElement, secrets: ShareSecrets, burn: boolean, expiresAt: number): void {
+function renderCreated(
+  root: HTMLElement,
+  secrets: ShareSecrets,
+  burn: boolean,
+  created: CreateEchoResponse,
+): void {
   const generation = nextGeneration();
   clear(root);
-  const shell = element('section', 'card');
+  const shell = element('section');
   shell.append(
-    element('p', 'eyebrow', 'Encrypted locally'),
     element('h1', 'title', 'Your echo is ready'),
-    element('p', 'lead', burn
-      ? 'This link can retrieve the encrypted message once. Send it through a channel you trust.'
-      : 'This link can be opened repeatedly until it expires.'),
-    securityBadges(burn, expiresAt),
+    element('p', 'lead', [
+      burn
+        ? 'Send the whole link to one person.'
+        : 'Everyone with the link can open it until it expires.',
+      secrets.passphrase ? 'Give the passphrase another way, not next to the link.' : '',
+      'Copy the link now, because ECHO cannot show it again.',
+    ].filter((sentence) => sentence.length > 0).join(' ')),
+    lifetime(created.createdAt, created.expiresAt, [
+      ['Opens', burn ? 'Once' : 'Until it expires'],
+      ['Key', '256 bits, only in the link'],
+      ...(secrets.passphrase ? [['Passphrase', `Needed, ${MAX_FAILED_REVEALS} tries`] as [string, string]] : []),
+    ]),
   );
 
   const url = buildShareUrl(secrets);
   const share = element('div', 'share');
-  const input = document.createElement('input');
-  input.className = 'share__input';
+  const input = element('input', 'share__input');
   input.value = url;
   input.readOnly = true;
   input.setAttribute('aria-label', 'Encrypted echo link');
@@ -221,7 +311,7 @@ function renderCreated(root: HTMLElement, secrets: ShareSecrets, burn: boolean, 
         if (generation !== renderGeneration) return;
         input.focus();
         input.select();
-        feedback.replaceChildren(statusBox('info', 'Select and copy the link manually.'));
+        feedback.replaceChildren(statusBox('info', 'The browser blocked the copy. The link is selected, so copy it with the keyboard or the menu.'));
       }
     })();
   });
@@ -229,118 +319,129 @@ function renderCreated(root: HTMLElement, secrets: ShareSecrets, burn: boolean, 
 
   const actions = element('div', 'actions');
   if (typeof navigator.share === 'function') {
-    const nativeShare = element('button', 'button button--ghost button--inline', 'Share');
+    const nativeShare = element('button', 'button button--ghost', 'Share');
     nativeShare.type = 'button';
     nativeShare.addEventListener('click', () => {
-      void navigator.share({ title: 'ECHO', text: 'Encrypted ECHO link', url }).catch(() => undefined);
+      void navigator.share({ title: 'ECHO', text: 'Encrypted message', url }).catch(() => undefined);
     });
     actions.append(nativeShare);
   }
 
-  const qrDetails = document.createElement('details');
-  qrDetails.className = 'qr-details';
-  const qrSummary = document.createElement('summary');
-  qrSummary.textContent = 'Show QR code';
-  const qrCopy = element('p', 'detail', 'Generated entirely in this browser. The secret is not sent anywhere to create the QR code.');
-  const canvas = document.createElement('canvas');
-  canvas.className = 'qr';
+  const qrDetails = element('details', 'qr-details');
+  const qrSummary = element('summary', '', 'Show QR code');
+  const qrCopy = element('p', 'detail', 'This browser drew the code. The link was not sent anywhere to make it.');
+  const canvas = element('canvas', 'qr');
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'QR code containing the complete encrypted ECHO link');
-  try {
-    renderQr(canvas, url);
-    qrDetails.append(qrSummary, qrCopy, canvas);
-  } catch {
-    qrDetails.append(
+  canvas.setAttribute('aria-label', 'QR code with the complete link');
+  qrDetails.append(qrSummary, qrCopy, canvas);
+  renderQr(canvas, url).catch(() => {
+    if (generation !== renderGeneration) return;
+    qrDetails.replaceChildren(
       qrSummary,
-      statusBox('info', 'QR code is unavailable for this link. Copy the link above instead.'),
+      statusBox('info', 'This browser could not draw the QR code. Copy the link instead.'),
     );
-  }
-
-  const warning = statusBox(
-    'info',
-    'The 256-bit master secret lives only after the # in this link. ECHO never uploads it. Anyone with the complete link can reveal the message.',
-  );
-  const another = element('button', 'button button--ghost', 'Create another echo');
-  another.type = 'button';
-  another.addEventListener('click', () => {
-    history.replaceState(null, '', window.location.pathname + window.location.search);
-    renderCreate(root);
   });
 
-  shell.append(share, feedback, actions, qrDetails, warning, another);
-  root.append(shell, securityNotes());
-  focusView(root);
+  const another = element('button', 'button button--ghost', 'Create another echo');
+  another.type = 'button';
+  another.addEventListener('click', () => returnToCreate(root));
+  actions.append(another);
+
+  const stack = element('div', 'stack');
+  stack.append(share, feedback, qrDetails, actions);
+  shell.append(stack);
+  show(root, shell);
 }
 
 export function renderOpen(root: HTMLElement): void {
   const generation = nextGeneration();
   clear(root);
   const secrets = parseShareFragment(window.location.hash);
-  const shell = element('section', 'card');
+  const shell = element('section');
 
   if (secrets === null) {
     shell.append(
-      element('p', 'eyebrow', 'Invalid link'),
       element('h1', 'title', 'This echo link is malformed'),
-      element('p', 'lead', 'Check that you copied the entire link, including everything after the # symbol.'),
+      element('p', 'lead', 'Part of it is missing or changed. Copy the whole link again, including everything after the # sign.'),
     );
     const home = element('button', 'button button--primary', 'Create a new echo');
     home.type = 'button';
-    home.addEventListener('click', () => {
-      history.replaceState(null, '', window.location.pathname + window.location.search);
-      renderCreate(root);
-    });
+    home.addEventListener('click', () => returnToCreate(root));
     shell.append(home);
-    root.append(shell);
-    focusView(root);
+    show(root, shell);
     return;
   }
 
   shell.append(
-    element('p', 'eyebrow', 'Encrypted echo'),
-    element('h1', 'title', 'A private message is waiting'),
-    element('p', 'lead', 'Nothing is fetched until you choose to reveal it. This avoids consuming one-time messages through ordinary link previews.'),
+    element('h1', 'title', 'Someone sent you an echo'),
+    element('p', 'lead', 'Nothing has been downloaded yet. If the echo opens only once, revealing it deletes it from the server, so wait until you can read it.'),
   );
 
+  const form = element('form', 'form');
+  const passphrase = secrets.passphrase
+    ? passphraseField(
+      'passphrase',
+      'Passphrase',
+      `The sender should give it to you another way. After ${MAX_FAILED_REVEALS} wrong passphrases the server deletes the echo.`,
+    )
+    : null;
   const reveal = element('button', 'button button--primary button--wide', 'Reveal echo');
-  reveal.type = 'button';
+  reveal.type = 'submit';
   const status = element('div', 'status-slot');
   status.setAttribute('aria-live', 'polite');
-  shell.append(reveal, status);
-  root.append(shell, securityNotes());
-  focusView(root);
+  const stack = element('div', 'actions');
+  stack.append(reveal, status);
+  if (passphrase !== null) {
+    passphrase.input.required = true;
+    form.append(passphrase.field);
+  }
+  form.append(stack);
+  shell.append(form);
+  show(root, shell);
 
-  reveal.addEventListener('click', () => {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
     if (reveal.disabled) return;
     void (async () => {
       status.replaceChildren();
+      const secret = passphrase?.input.value;
+      if (passphrase !== null && secret !== undefined) {
+        try {
+          normalizePassphrase(secret);
+        } catch (error) {
+          status.append(statusBox('error', readableError(error)));
+          passphrase.input.focus();
+          return;
+        }
+      }
       setBusy(reveal, true, 'Revealing…');
       try {
-        const accessToken = await deriveAccessToken(secrets.id, secrets.key);
+        const keys = await deriveEchoKeys(secrets, secret);
         if (generation !== renderGeneration) return;
-        const payload = await revealEcho(secrets.id, accessToken);
+        const payload = await revealEcho(secrets.id, accessTokenFor(keys));
         if (generation !== renderGeneration) return;
-        const message = await decryptEcho(secrets.id, secrets.key, payload.iv, payload.ciphertext);
+        const message = await decryptEcho(keys, payload.iv, payload.ciphertext);
         if (generation !== renderGeneration) return;
         history.replaceState(null, '', window.location.pathname + window.location.search);
-        renderMessage(root, message, payload.burnAfterReading, payload.expiresAt);
+        renderMessage(root, message, payload);
       } catch (error) {
         if (generation !== renderGeneration) return;
-        status.append(statusBox('error', readableError(error)));
+        status.append(statusBox('error', readableError(error, passphrase !== null)));
         setBusy(reveal, false, '');
+        if (passphrase !== null) {
+          passphrase.input.value = '';
+          passphrase.input.focus();
+        }
       }
     })();
   });
 }
 
-function renderMessage(root: HTMLElement, message: string, burned: boolean, expiresAt: number): void {
+function renderMessage(root: HTMLElement, message: string, payload: RevealEchoResponse): void {
   const generation = nextGeneration();
   clear(root);
-  const shell = element('section', 'card');
-  shell.append(
-    element('p', 'eyebrow', burned ? 'Retrieved and burned' : 'Decrypted locally'),
-    element('h1', 'title', 'The echo says'),
-  );
+  const shell = element('section');
+  shell.append(element('h1', 'title', 'The echo says'));
   const messageBox = element('pre', 'message');
   messageBox.textContent = message;
 
@@ -354,42 +455,37 @@ function renderMessage(root: HTMLElement, message: string, burned: boolean, expi
       try {
         await copyText(message);
         if (generation !== renderGeneration) return;
-        copyStatus.replaceChildren(statusBox('success', 'Message copied. Clipboard history is outside ECHO’s security boundary.'));
+        copyStatus.replaceChildren(statusBox('success', 'Message copied. Your clipboard history may keep it.'));
       } catch {
         if (generation !== renderGeneration) return;
-        copyStatus.replaceChildren(statusBox('info', 'Copy the message manually.'));
+        copyStatus.replaceChildren(statusBox('info', 'The browser blocked the copy. Select the message and copy it yourself.'));
       }
     })();
   });
-  buttons.append(copy);
-
-  const detail = element(
-    'p',
-    'detail',
-    burned
-      ? 'The encrypted server copy was consumed as part of this successful retrieval. ECHO cannot prove that a human actually read the plaintext.'
-      : 'The encrypted server copy remains available until it expires.',
-  );
-  if (!burned) {
-    const countdown = element('strong', 'countdown');
-    startCountdown(countdown, expiresAt);
-    detail.append(document.createTextNode(' Remaining: '), countdown, document.createTextNode('.'));
-  }
-
   const home = element('button', 'button button--ghost', 'Create your own echo');
   home.type = 'button';
   home.addEventListener('click', () => renderCreate(root));
-  shell.append(messageBox, buttons, copyStatus, detail, home);
-  root.append(shell, securityNotes());
-  focusView(root);
+  buttons.append(copy, home);
+
+  const stack = element('div', 'stack');
+  stack.append(
+    payload.burnAfterReading
+      ? element('p', 'detail', 'The server deleted its copy. If you close or reload this page, the message is gone.')
+      : lifetime(payload.createdAt, payload.expiresAt, [['Opens', 'Until it expires']]),
+    buttons,
+    copyStatus,
+  );
+  shell.append(messageBox, stack);
+  show(root, shell);
 }
 
 function securityNotes(): HTMLElement {
   const notes = element('aside', 'notes');
   notes.append(
-    element('h2', 'notes__title', 'What ECHO can and cannot protect'),
-    element('p', '', 'AES-256-GCM encryption happens in your browser. The server receives the encrypted payload, an opaque identifier, expiry settings, and only a one-way hash of an HKDF-derived access proof.'),
-    element('p', '', 'Anyone with the complete share link can read the message. Protect the link itself, use HTTPS in production, and remember that a compromised browser, server-delivered JavaScript, device, screenshot, or clipboard can expose plaintext.'),
+    element('h2', 'notes__title', 'What ECHO cannot protect'),
+    element('p', '', 'Anyone with the complete link can read the message, unless it also needs a passphrase. The key is the part after the # sign.'),
+    element('p', '', 'A compromised device, a browser extension, a screenshot or a clipboard history can expose the text.'),
+    element('p', '', 'The server also delivers this page. Use an ECHO server that you trust, over HTTPS.'),
   );
   return notes;
 }

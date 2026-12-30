@@ -1,14 +1,15 @@
 {
   "name": "echo-app",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/clean-dist.mjs && node scripts/bundle-qrcode.mjs && tsc -p tsconfig.json && node scripts/finish-dist.mjs",
+    "build": "node scripts/clean-dist.mjs && node scripts/bundle-qrcode.mjs && node scripts/copy-noble.mjs && tsc -p tsconfig.json && node scripts/finish-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test \"../tests/unit/*.test.mjs\""
   },
   "devDependencies": {
+    "@noble/hashes": "2.5.1",
     "typescript": "5.8.3"
   }
 }

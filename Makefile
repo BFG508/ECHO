@@ -1,6 +1,15 @@
 CARGO_MANIFEST := --manifest-path rust/Cargo.toml
 CARGO_TEST := cargo test --locked $(CARGO_MANIFEST)
 
+# MSYS2 make started from Git Bash receives an almost empty environment. Without
+# TEMP and TMP, Windows programs try to create temporary files in C:\Windows.
+ifeq ($(TEMP)$(TMP),)
+ifneq ($(SYSTEMROOT),)
+export TEMP := /tmp
+export TMP := /tmp
+endif
+endif
+
 .PHONY: build build-app build-server dev serve test test-unit test-integration test-race \
 	test-regression test-e2e lint fmt audit clean cleanup-expired
 

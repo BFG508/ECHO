@@ -52,7 +52,24 @@ mkdir -p var && mv backend/var/echo.sqlite* var/
 
 ## Rolling back
 
-Stop the server and start the PHP release on the same file. It ignores the additional table. To remove that as well:
+### To 2.0.0
+
+Release 2.1.0 adds migration 2, which adds the columns `max_failed_reveals` and `failed_reveals`. Release 2.0.0 refuses a database with a migration that it does not know, so remove the record first. Stop the server and run:
+
+```sql
+DELETE FROM _sqlx_migrations WHERE version = 2;
+```
+
+Release 2.0.0 ignores the two columns. Links made by 2.1.0 use format 2, which the 2.0.0 client does not know, so they no longer open. Links made before still do. If you upgrade again, remove the columns first, because migration 2 adds them:
+
+```sql
+ALTER TABLE echoes DROP COLUMN max_failed_reveals;
+ALTER TABLE echoes DROP COLUMN failed_reveals;
+```
+
+### To PHP 1.1.2
+
+Stop the server and start the PHP release on the same file. It ignores the additional table and the two columns from 2.1.0. To remove the table as well:
 
 ```sql
 DROP TABLE _sqlx_migrations;

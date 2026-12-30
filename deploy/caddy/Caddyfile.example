@@ -1,5 +1,13 @@
 # Example HTTPS reverse proxy for a host-installed Caddy instance.
 # Set ECHO_TRUSTED_PROXIES=127.0.0.1 when Caddy connects from loopback.
+#
+# Caddy 2.10 and later negotiates the post-quantum key exchange X25519MLKEM768 with
+# browsers that support it, and falls back to X25519 for the rest. Use 2.10 or later.
 echo.example.com {
+    # Uncomment to refuse browsers without post-quantum key exchange. Older browsers
+    # then cannot connect at all.
+    # tls {
+    #     curves x25519mlkem768
+    # }
     reverse_proxy 127.0.0.1:8080
 }

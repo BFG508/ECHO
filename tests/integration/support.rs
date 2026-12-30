@@ -37,6 +37,7 @@ pub fn echo(letter: char, burn: bool, seconds: i64) -> NewEcho {
         access_token_hash: proof(7).1,
         burn_after_reading: burn,
         expires_in_seconds: seconds,
+        max_failed_reveals: None,
     }
 }
 
@@ -93,6 +94,7 @@ impl TestApp {
         .unwrap();
         fs::write(files.join("styles.css"), "body{}").unwrap();
         fs::write(files.join("styles.css.gz"), b"gzip bytes").unwrap();
+        fs::write(files.join("styles.css.br"), b"brotli bytes").unwrap();
         fs::write(files.join("assets/main.js"), "export {};").unwrap();
         fs::write(directory.path().join("private.txt"), "outside the web root").unwrap();
 

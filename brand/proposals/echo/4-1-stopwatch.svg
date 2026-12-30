@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-64 -64 128 128" role="img" aria-label="ECHO">
+  <rect x="-64" y="-64" width="128" height="128" rx="28" fill="#111614"/>
+  <path fill="none" stroke="#eef2ef" stroke-width="9" d="M-15,-20V-33A15,15 0 0 1 15,-33V-20"/>
+  <path stroke="#67c9a5" stroke-width="9" stroke-linecap="round" d="M26.9,-12.9L34.6,-20.6"/>
+  <circle cy="14" r="36" fill="#22392f" stroke="#eef2ef" stroke-width="8"/>
+  <g stroke-width="4" stroke-linecap="round"><path d="M0,-10L0,-15" stroke="#67c9a5"/><path d="M12,-6.8L14.5,-11.1" stroke="#3a7d67"/><path d="M20.8,2L25.1,-0.5" stroke="#3a7d67"/><path d="M24,14L29,14" stroke="#3a7d67"/><path d="M20.8,26L25.1,28.5" stroke="#67c9a5"/><path d="M12,34.8L14.5,39.1" stroke="#67c9a5"/><path d="M0,38L0,43" stroke="#67c9a5"/><path d="M-12,34.8L-14.5,39.1" stroke="#67c9a5"/><path d="M-20.8,26L-25.1,28.5" stroke="#67c9a5"/><path d="M-24,14L-29,14" stroke="#67c9a5"/><path d="M-20.8,2L-25.1,-0.5" stroke="#67c9a5"/><path d="M-12,-6.8L-14.5,-11.1" stroke="#67c9a5"/></g>
+  <path fill="#eef2ef" d="M-10,0H10V6.5H-3.5V10.8H6.4V17.3H-3.5V21.5H10V28H-10Z"/>
+</svg>

@@ -16,10 +16,11 @@ rust/                 server
     proxy.rs          trusted proxies and client identity
     error.rs          API errors
 app/                  browser client in TypeScript
-  src/crypto/         AES-256-GCM, HKDF and base64url through Web Crypto
-  src/api/  src/ui/   HTTP client; views, QR code, countdown
-  public/             HTML and CSS
-  scripts/            build steps
+  src/crypto/         AES-256-GCM, HKDF, Argon2id, padding and base64url
+  src/api/  src/ui/   HTTP client; views, QR code, countdown and lifetime trace
+  src/vendor/         types of the libraries copied into the build
+  public/             HTML, CSS, fonts and icons
+  scripts/            build steps, and verify-client.mjs, which compares a server with a build
   vendor/QRCode/      QR encoder
   dist/               build output (not in Git)
 tests/
@@ -33,11 +34,14 @@ deploy/               reverse proxy and cron examples
 
 ## Life of a message
 
-1. The browser generates an identifier and a 256-bit master secret, derives an encryption key and an access proof from it, and encrypts the message.
-2. `POST /api/echoes` sends the ciphertext and the SHA-256 of the access proof. The secret goes into the fragment of the share link, which browsers do not send.
-3. The recipient's browser derives the same proof and sends it to `POST /api/echoes/{id}/reveal`.
-4. In one transaction the server deletes expired rows, compares the proof's hash in constant time, and deletes the row if it is single-use. It responds after the commit.
-5. The browser decrypts the ciphertext and renders the message as text.
+1. The browser generates an identifier and a 256-bit master secret. With a passphrase, it also hashes the passphrase with Argon2id. HKDF turns these into an encryption key and an access proof.
+2. The browser pads the message to the next power of two and encrypts it.
+3. `POST /api/echoes` sends the ciphertext and the SHA-256 of the access proof, and `maxFailedReveals` for an echo with a passphrase. The secret goes into the fragment of the share link, which browsers do not send.
+4. The recipient's browser derives the same proof and sends it to `POST /api/echoes/{id}/reveal`.
+5. In one transaction the server deletes expired rows and compares the proof's hash in constant time. A right proof deletes the row if it is single-use. A wrong one counts against `maxFailedReveals`, and the last allowed failure deletes the row. The server responds after the commit.
+6. The browser decrypts the ciphertext, removes the padding and renders the message as text.
+
+[SECURITY.md](../SECURITY.md#cryptographic-design) describes the formats and their labels.
 
 ## Request handling
 
@@ -62,6 +66,12 @@ Security headers are added to every response in one place, `guard` in `app.rs`.
 | `POST /api/echoes/{id}/reveal` | 200 | 400, 404, 415, 429 |
 
 Any request can also return 403 (origin), 404 (route), 408 or 413 (body), or 500. Errors have the form `{"error":{"code":"…","message":"…"}}`. A missing, expired, consumed or wrongly authorized echo always gives the same 404.
+
+`POST /api/echoes` takes `id`, `ciphertext`, `iv`, `accessTokenHash`, `burnAfterReading` and `expiresInSeconds`. Since 2.1.0 it also takes an optional `maxFailedReveals`, an integer from 1 to 10. Clients that leave it out get the behavior of earlier releases.
+
+## Static files
+
+The server sends a Brotli or gzip file made at build time when the browser accepts one. `index.html` lists every module of the page as a `modulepreload`, so the browser requests them together. Argon2id and the QR encoder are imported only when a passphrase or a QR code needs them. Files carry no version in their names, so the server sends `Cache-Control: no-cache` and browsers revalidate them with `If-Modified-Since`.
 
 ## Resource limits
 

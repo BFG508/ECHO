@@ -336,28 +336,9 @@ async fn php_database_is_adopted_in_place() {
     let mut php = raw(&path).await;
     sqlx::raw_sql(PHP_SCHEMA).execute(&mut php).await.unwrap();
     for (letter, burn) in [('P', true), ('Q', false)] {
-        sqlx::query(
-            "INSERT INTO echoes (id, ciphertext, iv, access_token_hash, burn_after_reading, \
-             created_at, expires_at, read_count, last_read_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)",
-        )
-        .bind(id(letter))
-        .bind(CIPHERTEXT)
-        .bind("V".repeat(16))
-        .bind(proof(7).1)
-        .bind(burn)
-        .bind(NOW)
-        .bind(NOW + 300)
-        .execute(&mut php)
-        .await
-        .unwrap();
+        php_insert(&mut php, letter, burn).await;
     }
-    let schema = "SELECT group_concat(sql, ';') FROM (SELECT sql FROM sqlite_master \
-                  WHERE tbl_name IN ('echoes', 'rate_limits') ORDER BY name)";
-    let before: String = sqlx::query(schema)
-        .fetch_one(&mut php)
-        .await
-        .unwrap()
-        .get(0);
+    let before = columns(&mut php).await;
     php.close().await.unwrap();
 
     // Opening twice shows that the upgrade is idempotent.
@@ -374,19 +355,148 @@ async fn php_database_is_adopted_in_place() {
     }
     store.close().await;
 
-    // Rollback: PHP finds its tables unchanged and its schema script still applies.
+    // Rollback: PHP finds its columns as it left them, followed only by the two that
+    // 2.1.0 added with defaults, so its schema script and its statements still work.
     let mut php = raw(&path).await;
-    let after: String = sqlx::query(schema)
-        .fetch_one(&mut php)
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(before, after);
+    let mut expected = before;
+    expected.extend(["max_failed_reveals".to_owned(), "failed_reveals".to_owned()]);
+    assert_eq!(columns(&mut php).await, expected);
     sqlx::raw_sql(PHP_SCHEMA).execute(&mut php).await.unwrap();
+    php_insert(&mut php, 'R', true).await;
     assert_eq!(
         count(&mut php, "echoes").await,
-        1,
+        2,
         "the reusable echo is kept"
+    );
+    php.close().await.unwrap();
+    let store = open(&path).await;
+    assert!(
+        store
+            .reveal(&id('R'), &proof(7).1, || Ok(NOW + 1))
+            .await
+            .unwrap()
+            .is_some(),
+        "an echo written by PHP after a rollback opens again"
+    );
+}
+
+/// Inserts a row the way the PHP backend of 1.1.2 did.
+async fn php_insert(php: &mut SqliteConnection, letter: char, burn: bool) {
+    sqlx::query(
+        "INSERT INTO echoes (id, ciphertext, iv, access_token_hash, burn_after_reading, \
+         created_at, expires_at, read_count, last_read_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)",
+    )
+    .bind(id(letter))
+    .bind(CIPHERTEXT)
+    .bind("V".repeat(16))
+    .bind(proof(7).1)
+    .bind(burn)
+    .bind(NOW)
+    .bind(NOW + 300)
+    .execute(php)
+    .await
+    .unwrap();
+}
+
+async fn columns(connection: &mut SqliteConnection) -> Vec<String> {
+    sqlx::query("SELECT name FROM pragma_table_info('echoes') ORDER BY cid")
+        .fetch_all(connection)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(0))
+        .collect()
+}
+
+/// The steps in docs/DATABASE.md for going back to 2.0.0, and forward again.
+#[tokio::test]
+async fn rollback_to_2_0_0_follows_the_documented_steps() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("echo.sqlite");
+    let store = open(&path).await;
+    assert!(store.create(&echo('V', false, 300), NOW).await.unwrap());
+    store.close().await;
+
+    // The migrations that 2.0.0 embedded.
+    let old = directory.path().join("migrations-2.0.0");
+    fs::create_dir(&old).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations/0001_initial_schema.sql"),
+        old.join("0001_initial_schema.sql"),
+    )
+    .unwrap();
+    let migrator = sqlx::migrate::Migrator::new(old.as_path()).await.unwrap();
+
+    let mut connection = raw(&path).await;
+    assert!(
+        migrator.run(&mut connection).await.is_err(),
+        "2.0.0 refuses before the step"
+    );
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 2")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    migrator.run(&mut connection).await.unwrap();
+    sqlx::query("ALTER TABLE echoes DROP COLUMN max_failed_reveals")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    sqlx::query("ALTER TABLE echoes DROP COLUMN failed_reveals")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    connection.close().await.unwrap();
+
+    let store = open(&path).await;
+    assert!(
+        store
+            .reveal(&id('V'), &proof(7).1, || Ok(NOW + 1))
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn wrong_proofs_delete_an_echo_at_its_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = open(&directory.path().join("echo.sqlite")).await;
+    let (right, wrong) = (proof(7).1, proof(8).1);
+    let reveal = |letter, hash: &str| {
+        let store = store.clone();
+        let hash = hash.to_owned();
+        async move {
+            store
+                .reveal(&id(letter), &hash, || Ok(NOW + 1))
+                .await
+                .unwrap()
+                .is_some()
+        }
+    };
+
+    let mut limited = echo('L', false, 300);
+    limited.max_failed_reveals = Some(3);
+    assert!(store.create(&limited, NOW).await.unwrap());
+    assert!(store.create(&echo('U', false, 300), NOW).await.unwrap());
+
+    assert!(!reveal('L', &wrong).await);
+    assert!(!reveal('L', &wrong).await);
+    assert!(
+        reveal('L', &right).await,
+        "two failures stay below a limit of three"
+    );
+    assert!(!reveal('L', &wrong).await);
+    assert!(
+        !reveal('L', &right).await,
+        "the third failure deleted the echo"
+    );
+
+    for _ in 0..20 {
+        assert!(!reveal('U', &wrong).await);
+    }
+    assert!(
+        reveal('U', &right).await,
+        "echoes without a limit are never locked"
     );
 }
 

@@ -13,10 +13,15 @@ export function formatRemaining(seconds: number): string {
   return `${formatPart(days, 'day')} ${formatPart(hours % 24, 'hour')}`;
 }
 
-export function startCountdown(element: HTMLElement, expiresAtSeconds: number): () => void {
+export function startCountdown(
+  element: HTMLElement,
+  expiresAtSeconds: number,
+  onTick: (remainingSeconds: number) => void = () => undefined,
+): () => void {
   const render = (): number => {
     const remaining = Math.max(0, expiresAtSeconds - Math.floor(Date.now() / 1000));
     element.textContent = remaining === 0 ? 'Expired' : formatRemaining(remaining);
+    onTick(remaining);
     return remaining;
   };
 

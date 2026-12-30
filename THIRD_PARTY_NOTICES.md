@@ -1,6 +1,6 @@
 # Third-party notices
 
-ECHO contains a vendored QR encoder used only to render share links locally in the browser. The server executable is also linked with the Rust crates and the SQLite library listed below.
+ECHO contains a vendored QR encoder, which draws share links in the browser, part of @noble/hashes, which computes Argon2id in the browser, and two fonts. The server executable is also linked with the Rust crates and the SQLite library listed below.
 
 ## QRCode for JavaScript
 
@@ -11,6 +11,22 @@ Licensed under the MIT License. Permission is hereby granted, free of charge, to
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## @noble/hashes
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com).
+
+Version 2.5.1. The build copies `argon2.js` and the five modules it imports into `assets/vendor/noble-hashes`, with the license text next to them. Licensed under the MIT License, with the same terms as the QR encoder above.
+
+## Atkinson Hyperlegible Next and Mono
+
+Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors and The Atkinson Hyperlegible Mono Project Authors.
+
+`app/public/fonts` holds the Latin subsets of both fonts. They are licensed under the SIL Open Font License 1.1, whose text is in [OFL.txt](app/public/fonts/OFL.txt).
+
+## Contributor guides
+
+The Git submodules in `submodules/` are not part of the app and are not distributed with it. Each one keeps its own license.
 
 ## Rust crates
 

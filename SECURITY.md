@@ -4,12 +4,31 @@ ECHO is a prototype designed so that plaintext, the master secret, and derived d
 
 ## Cryptographic design
 
-- Every echo receives a random 256-bit master secret and random 128-bit identifier.
-- HKDF-SHA-256 uses the identifier as salt and distinct `ECHO:encryption:v1` / `ECHO:access:v1` labels to derive separate encryption and reveal-authorization material.
-- AES-256-GCM uses a fresh random 96-bit IV and authenticates `ECHO:v1:<id>` as Additional Authenticated Data.
-- The complete share URL stores the identifier and master secret after `#`. Normal HTTP requests do not transmit URL fragments.
-- The server stores ciphertext, IV, expiry metadata, burn policy, identifier, and only a SHA-256 hash of the independently derived access proof.
-- A wrong key derives the wrong access proof and therefore cannot consume a one-time echo merely by knowing its identifier.
+- Every echo receives a random 256-bit master secret and a random 128-bit identifier from `crypto.getRandomValues`.
+- HKDF-SHA-256 uses the identifier as salt and separate labels to derive an AES-256-GCM key and an access proof. Format 2 labels are `ECHO:encryption:v2:<mode>` and `ECHO:access:v2:<mode>`, where the mode is `p` with a passphrase and `n` without one. Format 1 used `ECHO:encryption:v1` and `ECHO:access:v1`.
+- AES-256-GCM uses a fresh random 96-bit IV and a 128-bit tag. It authenticates `ECHO:v2:<mode>:<id>` as additional data, or `ECHO:v1:<id>` in format 1, so a ciphertext cannot be moved to another echo, format or mode.
+- Before encryption, format 2 pads the message with zero bytes to the next power of two, at least 256 bytes. Observers learn that size, not the exact length.
+- The share link carries the identifier, the master secret and the format after `#`: `#/open/<id>.<secret>` in format 1, followed by `.2` or `.2p` in format 2. Browsers do not send the part after `#` in HTTP requests, and ECHO sends `Referrer-Policy: no-referrer`.
+- The server stores the ciphertext, the IV, the expiry, the burn policy, the identifier, the limit of wrong passphrases if there is one, and only a SHA-256 hash of the access proof.
+- A wrong key derives the wrong access proof. Knowing the identifier alone is not enough to read or burn an echo.
+
+## Passphrases
+
+A sender can add a passphrase of at least 8 characters, to give to the recipient another way, for example by phone. Then the link alone is not enough.
+
+- The browser normalizes the passphrase to Unicode NFC and hashes it with Argon2id: 64 MiB of memory, 3 passes, 1 lane and a 32-byte output, the second recommendation of RFC 9106. The salt is `ECHO:passphrase:v2:` followed by the identifier.
+- HKDF receives the master secret and the Argon2id output together. Both the encryption key and the access proof depend on both, so someone with the link but without the passphrase cannot download the ciphertext.
+- Such a person can only guess online. The server deletes the echo after 5 wrong access proofs, and the rate limit slows the guesses. The limit is stored in plain form, so the server knows which echoes have a passphrase.
+- Somebody with the link and a copy of the database could guess offline. Argon2id makes each guess cost 64 MiB and about a second, so a long passphrase matters.
+- Argon2id runs in JavaScript from [@noble/hashes](https://github.com/paulmillr/noble-hashes) 2.5.1. The library was audited by Cure53 at version 1.0.0, before it had Argon2. A unit test checks the copy that the browser receives against the test vector of RFC 9106.
+
+## Quantum computers
+
+ECHO uses no public-key cryptography, which is the part that a quantum computer breaks with Shor's algorithm. Every key is a random 256-bit secret that travels inside the link.
+
+- Grover's algorithm halves the effective strength of a symmetric key. AES-256 keeps about 128 bits against a quantum computer, the strongest category of NIST's post-quantum levels.
+- SHA-256, HMAC-SHA-256, HKDF-SHA-256 and Argon2id keep at least 128 bits of preimage resistance against Grover's algorithm.
+- The remaining risk is the channel that carries the link, and TLS between the browser and the server. Use a messenger with post-quantum key exchange for the link, and see [HTTPS](#https-and-server-delivered-javascript) for TLS.
 
 ## Burn-after-reveal semantics
 
@@ -55,7 +74,21 @@ The prototype supports the common **single trusted reverse-proxy hop** model. Do
 
 Serve ECHO only over HTTPS when it is reachable across an untrusted network. Without HTTPS, an active attacker can replace the JavaScript and steal plaintext or keys. The server itself speaks plain HTTP and expects a reverse proxy to terminate TLS. `ECHO_ENABLE_HSTS` therefore only takes effect behind a trusted proxy that sends `X-Forwarded-Proto: https`.
 
-HTTPS does not solve the stronger web-E2EE limitation that the same server delivering the application also delivers the JavaScript performing encryption. A compromised or malicious ECHO server could serve modified code that exfiltrates plaintext or secrets. A future high-assurance design would require independently verifiable/signed client software or another integrity mechanism.
+Configure the proxy for TLS 1.3 with the hybrid post-quantum key exchange X25519MLKEM768. An attacker who records traffic today then cannot decrypt it later with a quantum computer. Caddy 2.10 and later offers it by default, and so does nginx built with OpenSSL 3.5 or later. Current Chrome, Edge, Firefox and Safari support it. [deploy/caddy/Caddyfile.example](deploy/caddy/Caddyfile.example) shows the setting.
+
+HTTPS does not solve the stronger web-E2EE limitation that the same server delivering the application also delivers the JavaScript performing encryption. A compromised or malicious ECHO server could serve modified code that exfiltrates plaintext or secrets.
+
+### Verifying the client
+
+Each build writes `SHA256SUMS`, with the hash of every client file. The build is reproducible, so a build of the same release gives the same list. To check what a server sends, build the release that its footer names and compare:
+
+```bash
+git checkout v2.1.0
+npm ci --prefix app && npm run build --prefix app
+node app/scripts/verify-client.mjs https://echo.example.com
+```
+
+The check shows what the server sent to you at that moment. A malicious server can still send other files to someone else.
 
 ## Metadata and endpoint limitations
 
@@ -111,6 +144,8 @@ The production image contains only the server executable and the built client: n
 - First-party Rust code, including tests, forbids `unsafe`. Dependencies do contain `unsafe` code, and SQLite is written in C; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#unsafe-code).
 - SQL statements are string literals with bound parameters. SQLx rejects run-time strings at compile time unless a caller opts out, and a regression test forbids opting out.
 - Access proofs are compared in constant time. The server stores only their SHA-256 hash.
+- The page sends `require-trusted-types-for 'script'` and `trusted-types 'none'`. Browsers that support Trusted Types refuse every string that would reach `innerHTML`, a script URL or another sink, so a bug in the client cannot turn message text into code. The client renders messages with `textContent`.
+- The client clears the byte arrays that held the master secret, the Argon2id output and the plaintext once Web Crypto has copied them. JavaScript strings, such as the message on the screen, cannot be cleared.
 - CI checks dependencies for known vulnerabilities and unexpected licenses.
 
 [docs/TESTING.md](docs/TESTING.md) describes the test suites. Automated accessibility smoke tests do not replace manual testing with assistive technologies such as NVDA or VoiceOver.

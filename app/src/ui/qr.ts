@@ -5,25 +5,17 @@ interface QrCodeInstance {
   isDark(row: number, column: number): boolean;
 }
 
-interface QrCodeConstructor {
+export interface QrCodeConstructor {
   new(typeNumber: number, errorCorrectLevel: number): QrCodeInstance;
-}
-
-declare global {
-  interface Window {
-    EchoQRCode?: QrCodeConstructor;
-  }
 }
 
 const ERROR_CORRECTION_M = 0;
 const QUIET_ZONE_MODULES = 4;
 const TARGET_CSS_PIXELS = 248;
 
-export function renderQr(canvas: HTMLCanvasElement, value: string): void {
-  const QrCode = window.EchoQRCode;
-  if (QrCode === undefined) {
-    throw new Error('QR encoder is unavailable.');
-  }
+/** Draws a QR code. The encoder is downloaded the first time, not with the page. */
+export async function renderQr(canvas: HTMLCanvasElement, value: string): Promise<void> {
+  const { default: QrCode } = await import('../vendor/qrcode.js');
 
   const qr = new QrCode(-1, ERROR_CORRECTION_M);
   qr.addData(value);

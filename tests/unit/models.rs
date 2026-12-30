@@ -37,6 +37,37 @@ fn valid_payload_is_accepted() {
 }
 
 #[test]
+fn failed_reveal_limit_is_optional_and_bounded() {
+    assert_eq!(create(&valid()).unwrap().max_failed_reveals, None);
+    for limit in [1, 5, 10] {
+        assert_eq!(
+            create(&with("maxFailedReveals", json!(limit)))
+                .unwrap()
+                .max_failed_reveals,
+            Some(limit)
+        );
+    }
+    for value in [
+        Value::Null,
+        json!(0),
+        json!(11),
+        json!(-1),
+        json!(2.5),
+        json!("5"),
+        json!(true),
+        json!([5]),
+    ] {
+        assert!(
+            matches!(
+                create(&with("maxFailedReveals", value.clone())),
+                Err(ApiError::InvalidField("maxFailedReveals"))
+            ),
+            "maxFailedReveals = {value}"
+        );
+    }
+}
+
+#[test]
 fn invalid_values_name_the_offending_field() {
     let scalars = [
         Value::Null,

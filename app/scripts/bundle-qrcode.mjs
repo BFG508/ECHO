@@ -30,7 +30,8 @@ const bundle = `/*
  * QRCode for JavaScript, Copyright (c) 2009 Kazuhiko Arase, MIT License.
  * See THIRD_PARTY_NOTICES.md and app/vendor/QRCode source headers.
  */
-(function (global) {
+// An ES module, so that the client imports it only when it draws a code.
+const EchoQRCode = (function () {
   "use strict";
   const modules = {${entries.join(',\n')}};
   const cache = Object.create(null);
@@ -44,8 +45,9 @@ const bundle = `/*
     factory(module, module.exports, requireModule);
     return module.exports;
   }
-  global.EchoQRCode = requireModule('./index');
-})(globalThis);
+  return requireModule('./index');
+})();
+export default EchoQRCode;
 `;
 
 await mkdir(dirname(output), { recursive: true });

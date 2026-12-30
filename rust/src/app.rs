@@ -41,10 +41,13 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
 const API_CSP: HeaderValue =
     HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+/// Trusted Types make the browser refuse any string that would reach an HTML or script
+/// sink, so a flaw in the client cannot turn message text into code.
 const PAGE_CSP: HeaderValue = HeaderValue::from_static(
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; \
-     connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; \
-     form-action 'self'",
+     connect-src 'self'; object-src 'none'; worker-src 'none'; frame-ancestors 'none'; \
+     base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; \
+     trusted-types 'none'",
 );
 const SECURITY_HEADERS: [(HeaderName, HeaderValue); 6] = [
     (
@@ -87,6 +90,7 @@ struct AppState {
 pub fn router(config: Arc<Config>, store: Store) -> Router {
     let files = ServeDir::new(&config.static_dir)
         .append_index_html_on_directories(false)
+        .precompressed_br()
         .precompressed_gzip();
     let state = AppState {
         config,

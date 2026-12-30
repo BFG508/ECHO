@@ -11,6 +11,9 @@ use crate::error::ApiError;
 /// Lifetimes offered by the user interface, in seconds.
 pub const EXPIRATIONS: [i64; 4] = [300, 3_600, 86_400, 604_800];
 
+/// Accepted values of `maxFailedReveals`.
+pub const FAILED_REVEAL_LIMITS: std::ops::RangeInclusive<i64> = 1..=10;
+
 /// Deepest accepted nesting of JSON arrays and objects.
 const MAX_JSON_DEPTH: usize = 31;
 
@@ -29,6 +32,8 @@ pub struct NewEcho {
     pub burn_after_reading: bool,
     /// Lifetime in seconds.
     pub expires_in_seconds: i64,
+    /// Wrong access proofs after which the row is deleted. `None` means no limit.
+    pub max_failed_reveals: Option<i64>,
 }
 
 /// Response to a successful creation.
@@ -74,6 +79,7 @@ impl NewEcho {
                 "accessTokenHash",
                 "burnAfterReading",
                 "expiresInSeconds",
+                "maxFailedReveals",
             ],
         )?;
         let id = required_string(body, "id")?;
@@ -107,6 +113,15 @@ impl NewEcho {
             .and_then(Value::as_i64)
             .filter(|seconds| EXPIRATIONS.contains(seconds))
             .ok_or(ApiError::InvalidField("expiresInSeconds"))?;
+        let max_failed_reveals = body
+            .get("maxFailedReveals")
+            .map(|value| {
+                value
+                    .as_i64()
+                    .filter(|limit| FAILED_REVEAL_LIMITS.contains(limit))
+                    .ok_or(ApiError::InvalidField("maxFailedReveals"))
+            })
+            .transpose()?;
 
         Ok(Self {
             id: id.to_owned(),
@@ -115,6 +130,7 @@ impl NewEcho {
             access_token_hash: access_token_hash.to_owned(),
             burn_after_reading,
             expires_in_seconds,
+            max_failed_reveals,
         })
     }
 }

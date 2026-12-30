@@ -47,13 +47,18 @@ async function postJson<T>(
   body: unknown,
   isExpected: (payload: unknown) => payload is T,
 ): Promise<T> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    cache: 'no-store',
-    credentials: 'omit',
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      credentials: 'omit',
+    });
+  } catch {
+    throw new ApiError(0, 'unreachable', 'ECHO could not reach the server. Check your connection and try again.');
+  }
 
   let payload: unknown;
   try {

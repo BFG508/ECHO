@@ -114,10 +114,16 @@ impl Browser {
         self.run(&format!("goto\t{}{path}", self.app.url));
     }
     fn create(&mut self, msg: &str, burn: bool) -> String {
+        self.create_with(msg, burn, None)
+    }
+    fn create_with(&mut self, msg: &str, burn: bool, passphrase: Option<&str>) -> String {
         self.open("");
         self.run(&format!("fill\tlabel|Message\t{msg}"));
         let action = if burn { "check" } else { "uncheck" };
         self.run(&format!("{action}\tcheckbox|Burn after first reveal"));
+        if let Some(passphrase) = passphrase {
+            self.run(&format!("fill\t#passphrase\t{passphrase}"));
+        }
         self.run("click\tbutton|Create encrypted link");
         self.run("waitFor\theading|Your echo is ready");
         let link = self.run("inputValue\ttextbox|Encrypted echo link");
@@ -132,14 +138,28 @@ impl Browser {
         self.run(&format!("hash\t{fragment}"));
         self.run("click\tbutton|Reveal echo");
     }
+    /// Opens a link and submits a passphrase, on a page that is already open if `again`.
+    fn reveal_with(&mut self, fragment: &str, passphrase: &str, again: bool) {
+        if !again {
+            self.open("");
+            self.run(&format!("hash\t{fragment}"));
+        }
+        self.run(&format!("fill\t#passphrase\t{passphrase}"));
+        self.run("click\tbutton|Reveal echo");
+    }
     fn message(&mut self, msg: &str) {
         self.run("waitFor\theading|The echo says");
         let shown: String = serde_json::from_str(&self.run("textContent\tpre.message")).unwrap();
         assert_eq!(shown, msg);
     }
+    /// No page logged an error, a warning, a security policy violation or an exception.
+    fn assert_no_problems(&mut self) {
+        let problems: String = serde_json::from_str(&self.run("problems")).unwrap();
+        assert!(problems.is_empty(), "{problems}");
+    }
     /// No request left the origin or carried the secret part of the link.
     fn assert_secret_stayed_local(&mut self, fragment: &str) {
-        let (_, key) = fragment.split_once('.').unwrap();
+        let key = fragment.split('.').nth(1).unwrap();
         let leaks = format!(
             "evaluate\tperformance.getEntriesByType('resource').filter(entry => \
              !entry.name.startsWith(location.origin + '/') || entry.name.includes('{key}')).length"
@@ -151,8 +171,10 @@ fn one_time(name: &str) {
     let mut b = Browser::new(name);
     let msg = format!("ECHO cross-browser secret — {name} 👋");
     let fragment = b.create(&msg, true);
-    b.run("waitFor\ttext|256-bit local secret");
-    b.run("waitFor\ttext|One-time reveal");
+    b.run("waitFor\ttext|256 bits, only in the link");
+    b.run("waitFor\ttext|Once");
+    assert_eq!(b.run("count\t.trace i"), "64");
+    assert_eq!(b.run("count\t.trace i.now"), "1");
     b.run("click\ttext|Show QR code");
     b.run("waitFor\tcanvas.qr");
     for axis in ["width", "height"] {
@@ -165,11 +187,12 @@ fn one_time(name: &str) {
     }
     b.reveal(&fragment);
     b.message(&msg);
-    b.run("waitFor\ttext|Retrieved and burned");
+    b.run("waitFor\ttext|The server deleted its copy");
     b.assert_secret_stayed_local(&fragment);
     assert_eq!(b.run("evaluate\tlocation.hash"), "\"\"");
     b.reveal(&fragment);
     b.run("waitFor\ttext|does not exist, has expired, or has already been opened");
+    b.assert_no_problems();
 }
 #[test]
 fn chromium() {
@@ -184,6 +207,62 @@ fn webkit() {
     one_time("webkit")
 }
 
+/// Argon2id runs in every engine, a wrong passphrase reveals nothing, and the right one
+/// still works after it.
+fn passphrase(name: &str) {
+    let mut b = Browser::new(name);
+    let msg = format!("Two locks — {name} 🔐");
+    let fragment = b.create_with(&msg, true, Some("correct horse battery"));
+    assert!(fragment.ends_with(".2p"), "{fragment}");
+    b.run("waitFor\ttext|Needed, 5 tries");
+    b.reveal_with(&fragment, "correct horse batterz", false);
+    b.run("waitFor\ttext|The passphrase is wrong");
+    assert_eq!(b.run("count\tpre.message"), "0");
+    b.reveal_with(&fragment, "correct horse battery", true);
+    b.message(&msg);
+    b.assert_secret_stayed_local(&fragment);
+    b.assert_no_problems();
+}
+#[test]
+fn passphrase_chromium() {
+    passphrase("chromium")
+}
+#[test]
+fn passphrase_firefox() {
+    passphrase("firefox")
+}
+#[test]
+fn passphrase_webkit() {
+    passphrase("webkit")
+}
+#[test]
+fn passphrase_lockout() {
+    let mut b = Browser::new("chromium");
+    let fragment = b.create_with("Deleted by guessing", false, Some("the real passphrase"));
+    b.reveal_with(&fragment, "guess number 0", false);
+    b.run("waitFor\ttext|The passphrase is wrong");
+    for attempt in 1..5 {
+        b.reveal_with(&fragment, &format!("guess number {attempt}"), true);
+        b.run("waitFor\ttext|The passphrase is wrong");
+    }
+    b.reveal_with(&fragment, "the real passphrase", true);
+    b.run("waitFor\ttext|The passphrase is wrong");
+    assert_eq!(b.run("count\tpre.message"), "0");
+    b.assert_no_problems();
+}
+#[test]
+fn passphrase_can_be_shown() {
+    let mut b = Browser::new("chromium");
+    b.open("");
+    b.run("fill\t#passphrase\tvisible on request");
+    assert_eq!(b.run("getAttribute\t#passphrase\ttype"), "\"password\"");
+    b.run("click\tbutton|Show passphrase");
+    assert_eq!(b.run("getAttribute\t#passphrase\ttype"), "\"text\"");
+    b.run("click\tbutton|Hide passphrase");
+    assert_eq!(b.run("getAttribute\t#passphrase\ttype"), "\"password\"");
+    b.assert_no_problems();
+}
+
 #[test]
 fn reusable() {
     let mut b = Browser::new("chromium");
@@ -193,12 +272,13 @@ fn reusable() {
         b.reveal(&link);
         b.message(msg);
     }
+    b.assert_no_problems();
 }
 #[test]
 fn accessibility() {
     let mut b = Browser::new("chromium");
     b.open("");
-    b.run("waitFor\theading|Send an echo");
+    b.run("waitFor\theading|Send a message that deletes itself");
     assert_eq!(b.run("evaluate\tdocument.activeElement?.id"), "\"app\"");
     for locator in [
         "label|Message",
@@ -214,6 +294,15 @@ fn accessibility() {
         b.run("evaluate\tdocument.activeElement !== document.body"),
         "true"
     );
+    // Trusted Types are enforced: no string can reach an HTML sink.
+    assert_eq!(
+        b.run("evaluate\t(() => { try { document.createElement('div').innerHTML = '<b>x</b>'; return 'allowed'; } catch (error) { return error.name; } })()"),
+        "\"TypeError\""
+    );
+    // The blocked assignment is the one problem the page reports.
+    let reported: String = serde_json::from_str(&b.run("problems")).unwrap();
+    assert!(reported.contains("TrustedHTML"), "{reported}");
+    b.assert_no_problems();
 }
 #[test]
 fn malformed() {
@@ -221,6 +310,7 @@ fn malformed() {
     b.open("/#/open/not-valid");
     b.run("waitFor\theading|This echo link is malformed");
     assert_eq!(b.run("count\tpre.message"), "0");
+    b.assert_no_problems();
 }
 #[test]
 fn hostile_messages_stay_text() {
@@ -238,6 +328,7 @@ fn hostile_messages_stay_text() {
             "\"undefined\""
         );
     }
+    b.assert_no_problems();
 }
 #[test]
 fn keyboard_only_creation() {
@@ -246,4 +337,5 @@ fn keyboard_only_creation() {
     b.run("fill\tlabel|Message\tTyped without a mouse");
     b.run("press\tbutton|Create encrypted link\tEnter");
     b.run("waitFor\theading|Your echo is ready");
+    b.assert_no_problems();
 }

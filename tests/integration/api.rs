@@ -33,11 +33,10 @@ async fn static_files_carry_page_headers() {
         assert_eq!(reply.status, StatusCode::OK, "{path}");
         assert_eq!(reply.header("content-type"), content_type);
         assert_eq!(reply.header("cache-control"), cache);
-        assert!(
-            reply
-                .header("content-security-policy")
-                .contains("script-src 'self'")
-        );
+        let csp = reply.header("content-security-policy");
+        assert!(csp.contains("script-src 'self'"), "{csp}");
+        assert!(csp.contains("require-trusted-types-for 'script'"), "{csp}");
+        assert!(csp.contains("trusted-types 'none'"), "{csp}");
         assert_eq!(reply.header("x-content-type-options"), "nosniff");
         assert_eq!(reply.header("x-frame-options"), "DENY");
         assert_eq!(reply.header("referrer-policy"), "no-referrer");
@@ -53,6 +52,11 @@ async fn static_files_support_compression_and_revalidation() {
     let zipped = app.get("/styles.css", &[("accept-encoding", "gzip")]).await;
     assert_eq!(zipped.header("content-encoding"), "gzip");
     assert_eq!(zipped.body, "gzip bytes");
+    let brotli = app
+        .get("/styles.css", &[("accept-encoding", "gzip, deflate, br")])
+        .await;
+    assert_eq!(brotli.header("content-encoding"), "br");
+    assert_eq!(brotli.body, "brotli bytes");
 
     let plain = app.get("/styles.css", &[]).await;
     assert_eq!(plain.header("content-encoding"), "");
@@ -152,6 +156,38 @@ async fn burned_echo_is_gone_and_wrong_proof_does_not_burn() {
     assert_eq!(
         app.reveal('A', &proof(7).0).await.status,
         StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn wrong_proofs_up_to_the_limit_delete_the_echo() {
+    let app = TestApp::new(&[]).await;
+    let mut body = create_body('B', false);
+    body["maxFailedReveals"] = json!(2);
+    assert_eq!(
+        app.post("/api/echoes", &body).await.status,
+        StatusCode::CREATED
+    );
+    body["id"] = json!(id('C'));
+    body["maxFailedReveals"] = json!(0);
+    assert_eq!(
+        app.post("/api/echoes", &body).await.json()["error"]["message"],
+        "Invalid field: maxFailedReveals."
+    );
+
+    assert_eq!(
+        app.reveal('B', &proof(8).0).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(app.reveal('B', &proof(7).0).await.status, StatusCode::OK);
+    assert_eq!(
+        app.reveal('B', &proof(8).0).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.reveal('B', &proof(7).0).await.status,
+        StatusCode::NOT_FOUND,
+        "the second wrong proof deleted the echo"
     );
 }
 

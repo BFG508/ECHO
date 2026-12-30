@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-64 -64 128 128" role="img" aria-label="ECHO">
+  <rect x="-64" y="-64" width="128" height="128" rx="28" fill="#111614"/>
+  <g fill="none" stroke-width="10">
+    <path d="M-21,-10V-25A21,21 0 0 1 21,-25V-10" stroke="#2f6b58" stroke-dasharray="6.4 4.2"/>
+    <path d="M-21,-10V-25A21,21 0 0 1 10.5,-43.2" stroke="#67c9a5" stroke-dasharray="6.4 4.2"/>
+  </g>
+  <path fill="#eef2ef" fill-rule="evenodd" d="M-24,-10H24A12,12 0 0 1 36,2V36A12,12 0 0 1 24,48H-24A12,12 0 0 1 -36,36V2A12,12 0 0 1 -24,-10ZM-14,2V36H15V28H-5V23H11V15H-5V10H15V2Z"/>
+</svg>

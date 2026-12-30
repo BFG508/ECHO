@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.1.0
+
+Links, databases and API clients of 2.0.0 and 1.1.2 keep working. The server adds two columns to the database when it starts. To go back to 2.0.0 afterwards, follow [docs/DATABASE.md](docs/DATABASE.md#rolling-back).
+
+### Security
+
+- An echo can have a passphrase, which the sender gives the recipient another way. The browser hashes it with Argon2id (64 MiB, 3 passes) and combines it with the key in the link. Neither the link nor the passphrase alone opens the echo or burns it.
+- The server deletes an echo with a passphrase after 5 wrong ones. A wrong passphrase gets the same 404 as a missing echo.
+- New links use format 2. The message is padded to the next power of two, at least 256 bytes, so the server and the network see only that size. Format 1 links still open.
+- The page enforces Trusted Types, so no string can reach an HTML or script sink in browsers that support them.
+- Every build lists the SHA-256 of each client file in `SHA256SUMS`. `app/scripts/verify-client.mjs` compares the files a server sends with a local build of the same release.
+- [SECURITY.md](SECURITY.md) explains why the design resists quantum computers, and how to turn on post-quantum TLS in the reverse proxy.
+
+### Speed and compatibility
+
+- The page asks for all its modules at once, and the server sends Brotli files to browsers that accept them. Argon2id and the QR encoder load only when they are needed.
+- The client runs in Chrome and Edge 85, Firefox 79 and Safari 14 or later, on desktop and mobile. Keyboard focus is now visible in browsers without `:has()`.
+
+### Interface
+
+- Redesigned the client. A trace shows how much of an echo's life is left, expiry is one click instead of a menu, and the texts are shorter. The page has its own fonts and still loads nothing from other hosts.
+- A lost connection now gives an explanation instead of the browser's internal error text.
+- The name of the burn option no longer includes its description, so screen readers can tell it apart from the message field.
+- Added a logo, page icons and a social preview.
+- `make` works from Git Bash on Windows.
+- Added guides for AI assistants, and writing and design guides as optional submodules.
+
 ## 2.0.0
 
 Links and databases from 1.1.2 keep working. Deployments need changes: the container listens on port 8080 instead of 80, `ECHO_DSN` accepts only `sqlite:<file>`, and the cleanup command has a new name. [docs/DATABASE.md](docs/DATABASE.md#upgrading-from-php-112-or-earlier) has the steps.

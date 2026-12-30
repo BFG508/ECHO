@@ -40,7 +40,7 @@ Taken on 2026-12-28 on one Windows 11 computer with 8 logical processors, with 2
 | Memory when idle | 16.4 MB | 10.2 MB |
 | Memory after the test | 19.4 MB | 13.9 MB |
 
-The statically linked Linux executable is 4.4 MB. The size of the container image has not been measured.
+The statically linked Linux executable is 4.4 MB. The container image takes 5.1 MB.
 
 ## Checklist
 
@@ -53,4 +53,4 @@ The statically linked Linux executable is 4.4 MB. The size of the container imag
 - [x] Docker, Compose and CI definitions
 - [x] PHP and Python removed
 - [x] Documentation
-- [ ] First run of the container image and CI workflow (neither could run on the machine used for the migration)
+- [x] First run of the container image and CI workflow, on 2026-12-30
