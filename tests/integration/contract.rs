@@ -2,10 +2,11 @@
 //!
 //! The fixture holds each request with the status, headers and body that PHP returned.
 //! Two things were normalised while recording: timestamps, and the `Content-Type` that
-//! PHP attached to empty 204 responses.
+//! PHP attached to empty 204 responses. The health endpoint reports the current version.
 use std::collections::BTreeMap;
 
 use axum::body::Body;
+use echo_server::app::VERSION;
 use serde::Deserialize;
 
 use crate::support::TestApp;
@@ -37,6 +38,7 @@ async fn responses_match_php() {
         ("ECHO_REVEAL_LIMIT", "300"),
     ])
     .await;
+    let version = format!(r#""version":"{VERSION}""#);
     let timestamps = regex_lite::Regex::new(r#"("(?:createdAt|expiresAt)":)\d{10}"#).unwrap();
 
     for expected in exchanges {
@@ -59,7 +61,9 @@ async fn responses_match_php() {
         assert_eq!(actual.status.as_u16(), expected.status, "{name}: status");
         assert_eq!(
             timestamps.replace_all(&actual.body, "${1}T"),
-            expected.response_body,
+            expected
+                .response_body
+                .replace(r#""version":"1.1.2""#, &version),
             "{name}: body"
         );
         let actual_headers: BTreeMap<_, _> = actual

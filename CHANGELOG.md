@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
+
+Links and databases from 1.1.2 keep working. Deployments need changes: the container listens on port 8080 instead of 80, `ECHO_DSN` accepts only `sqlite:<file>`, and the cleanup command has a new name. [docs/DATABASE.md](docs/DATABASE.md#upgrading-from-php-112-or-earlier) has the steps.
 
 - Replaced the PHP and Apache backend with a single Rust executable. The HTTP API, environment variables, database schema and encrypted format are unchanged. [docs/MIGRATION.md](docs/MIGRATION.md) lists the small differences, and [docs/DATABASE.md](docs/DATABASE.md) explains upgrade and rollback.
 - The container image no longer includes a shell or a language runtime, runs as an unprivileged user, and listens on port 8080 instead of 80.

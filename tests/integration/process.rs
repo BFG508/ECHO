@@ -4,8 +4,8 @@ use std::{
     net::{Shutdown, SocketAddr, TcpStream},
     path::Path,
     process::{Child, Command, Output, Stdio},
-    sync::{Arc, Barrier, Mutex},
-    thread,
+    sync::Barrier,
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -35,7 +35,7 @@ fn command(directory: &Path) -> Command {
 struct Server {
     child: Child,
     address: SocketAddr,
-    log: Arc<Mutex<String>>,
+    log: Option<JoinHandle<String>>,
 }
 
 impl Server {
@@ -55,18 +55,22 @@ impl Server {
                 break event["address"].as_str().unwrap().parse().unwrap();
             }
         };
-        let log = Arc::new(Mutex::new(lines));
-        let sink = Arc::clone(&log);
-        thread::spawn(move || {
-            for line in stderr.lines().map_while(Result::ok) {
-                sink.lock().unwrap().push_str(&(line + "\n"));
-            }
+        // Keeps the pipe empty, so that the server never blocks on it.
+        let log = thread::spawn(move || {
+            stderr.read_to_string(&mut lines).unwrap();
+            lines
         });
         Self {
             child,
             address,
-            log,
+            log: Some(log),
         }
+    }
+
+    /// Stops the server and returns everything it logged.
+    fn into_log(mut self) -> String {
+        self.child.kill().unwrap();
+        self.log.take().unwrap().join().unwrap()
     }
 
     fn post(&self, path: &str, body: &Value) -> (u16, String) {
@@ -169,7 +173,7 @@ fn logs_contain_no_sensitive_values() {
     server.post("/api/echoes", &create_body('L', true));
     server.reveal('L');
     server.reveal('L');
-    let log = server.log.lock().unwrap().clone();
+    let log = server.into_log();
     for event in ["echo_created", "echo_revealed", "request_rejected"] {
         assert!(log.contains(event), "missing {event} in {log}");
     }

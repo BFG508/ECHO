@@ -3,7 +3,7 @@
 
 ECHO shares end-to-end encrypted messages through links that expire or work only once. The browser encrypts and decrypts. The server stores ciphertext and never receives the key, which stays in the part of the link after the `#`.
 
-Version 1.1.2 is a stable prototype for self-hosting and small trusted deployments. It has not had an independent security audit.
+Version 2.0.0 is meant for self-hosting and small trusted deployments. It has not had an independent security audit.
 
 | Property | Detail |
 |---|---|
