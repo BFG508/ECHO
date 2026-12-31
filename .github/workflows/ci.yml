@@ -125,9 +125,17 @@ jobs:
       - run: make audit
 
   docker:
-    name: Container image
-    runs-on: ubuntu-24.04
+    name: Container image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,8 +143,12 @@ jobs:
       - name: Build and start
         run: docker compose up --build --detach --wait --wait-timeout 60
       - name: Verify the running container
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
+          arch="$(docker image inspect --format '{{.Architecture}}' "$(docker compose images --quiet echo)")"
+          test "$arch" = "$EXPECTED_ARCH" || { echo "expected a $EXPECTED_ARCH image, got $arch"; exit 1; }
           curl --fail --silent --show-error http://127.0.0.1:8080/api/health
           curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/assets/main.js
           docker compose exec -T echo /echo-server cleanup
