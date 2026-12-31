@@ -308,7 +308,8 @@ async fn waiting_for_the_lock_cannot_extend_a_lifetime() {
 async fn lock_contention_fails_in_bounded_time_and_recovers() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("echo.sqlite");
-    let store = Store::open(&path, Duration::from_millis(300), SECRET)
+    // Opening the pool also uses this timeout, including the first WAL setup on Windows.
+    let store = Store::open(&path, Duration::from_secs(1), SECRET)
         .await
         .unwrap();
     store.create(&echo('A', true, 300), NOW).await.unwrap();

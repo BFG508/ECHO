@@ -26,7 +26,7 @@ Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors and The Atkin
 
 ## Contributor guides
 
-The Git submodules in `submodules/` are not part of the app and are not distributed with it. Each one keeps its own license.
+The Git submodules in `submodules/skills/` are not part of the app and are not distributed with it. Each one keeps its own license.
 
 ## Rust crates
 
