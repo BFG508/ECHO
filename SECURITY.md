@@ -83,7 +83,7 @@ HTTPS does not solve the stronger web-E2EE limitation that the same server deliv
 Each build writes `SHA256SUMS`, with the hash of every client file. The build is reproducible, so a build of the same release gives the same list. To check what a server sends, build the release that its footer names and compare:
 
 ```bash
-git checkout v2.1.0
+git checkout v2.1.1
 npm ci --prefix app && npm run build --prefix app
 node app/scripts/verify-client.mjs https://echo.example.com
 ```

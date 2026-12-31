@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.1.1
+
+The server and the encrypted format are the same as in 2.1.0. Links, databases and API clients of every earlier release keep working, and the database does not change.
+
+### Container
+
+- CI builds and tests the container image on a native ARM64 runner as well as on x86-64, and checks that each image has the expected architecture. The ARM64 image passes the same checks: health, cleanup, a restart that keeps echoes, a one-time echo that burns once, and a client identical to a local build.
+- The README explains how to build the ARM64 image on an x86-64 computer with `docker buildx`. Under emulation the build takes close to an hour.
+
+### Documentation
+
+- The README and the social preview say what the name means: Ephemeral Cryptographic Handoff Online.
+- The social preview has a source in `brand/social-preview`, and `render.mjs` rebuilds the PNG from it.
+- ROADMAP.md lists what is verified and the three checks that need a person or a device: a screen reader pass, Argon2id on a low-end phone and a Raspberry Pi.
+
+### Tests
+
+- Firefox sometimes never fires `load` in a new tab. The browser tests retried only after the full timeout of 30 seconds, and in CI a WebKit test timed out while Firefox waited. The first try now waits 10 seconds, and any other step up to 60.
+- When a browser test fails, it prints the page address, the text on the page and the console problems.
+
 ## 2.1.0
 
 Links, databases and API clients of 2.0.0 and 1.1.2 keep working. The server adds two columns to the database when it starts. To go back to 2.0.0 afterwards, follow [docs/DATABASE.md](docs/DATABASE.md#rolling-back).

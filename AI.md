@@ -18,7 +18,7 @@ This guide holds the shared rules for **ECHO**, a web app that sends encrypted m
 | Page, styles, fonts and icons | `app/public` |
 | Every test | `tests/` |
 | Logo and its proposals | `brand/` |
-| Social preview | `.github/assets/social-preview.png` |
+| Social preview | `.github/assets/social-preview.png`, made from `brand/social-preview` |
 | Design of the system, HTTP API and limits | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Security model | [SECURITY.md](SECURITY.md) |
 | Rules for code and pull requests | [CONTRIBUTING.md](CONTRIBUTING.md) |

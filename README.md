@@ -1,10 +1,12 @@
-<p><img src=".github/assets/social-preview.png" alt="ECHO, encrypted messages through links that expire or open once" width="100%"></p>
+<p><img src=".github/assets/social-preview.png" alt="ECHO, Ephemeral Cryptographic Handoff Online: encrypted messages that delete themselves" width="100%"></p>
 
 # ECHO
 
-ECHO sends end-to-end encrypted messages through links that expire or open only once. The browser encrypts and decrypts. The server stores the ciphertext and never receives the key, which stays in the part of the link after the `#`. The name means **E**phemeral **C**ryptographic **H**andoff **O**nline.
+**E**phemeral **C**ryptographic **H**andoff **O**nline
 
-ECHO runs as one Rust executable with SQLite, and the client is strict TypeScript without a framework. Version 2.1.0 is meant for self-hosting and small trusted deployments. It has not had an independent security audit.
+ECHO sends end-to-end encrypted messages through links that expire or open only once. The browser encrypts and decrypts. The server stores the ciphertext and never receives the key, which stays in the part of the link after the `#`.
+
+ECHO runs as one Rust executable with SQLite, and the client is strict TypeScript without a framework. Version 2.1.1 is meant for self-hosting and small trusted deployments. It has not had an independent security audit.
 
 | | |
 |:---:|:---:|
@@ -57,7 +59,7 @@ With a passphrase, Argon2id hashes it with 64 MiB of memory and 3 passes. The ke
 | Devices | Phones, tablets, laptops and desktops, from 320 pixels wide; iPhone and iPad with iOS 14 or later; Android with a current Chrome or Firefox |
 | Input and display | Keyboard alone, touch and mouse; every control has a name for screen readers; light and dark themes; reduced motion |
 | Server | Linux, macOS and Windows, tested in CI on all three. Any system with Rust 1.95 and a C compiler |
-| Container | A Docker image of about 8 MB with no shell. Its base images also exist for ARM64, such as a Raspberry Pi 4 or 5, but CI builds only x86-64 |
+| Container | A Docker image of about 8 MB with no shell, for x86-64 and ARM64. CI builds and tests both on native runners |
 | Links and data | Links, databases and API clients from 1.1.2 and 2.0.0 keep working. Recorded exchanges in `tests/fixtures` and fixed sample links check this |
 
 The page asks for all its modules at once and loads Argon2id and the QR encoder only when they are needed. The server sends Brotli or gzip files made at build time.
@@ -73,6 +75,8 @@ Open `http://localhost:8080`.
 1. Write a message, choose its lifetime and decide whether it burns after the first reveal. Add a passphrase if the link might pass through other hands.
 2. Share the complete link. Without the part after the `#`, nobody can decrypt the message.
 3. Give the passphrase another way, for example by phone.
+
+On an ARM64 machine, `docker compose up --build` builds the ARM64 image. To build it on an x86-64 computer, run `docker buildx build --platform linux/arm64 --load -t echo .`. Docker then emulates ARM64 with QEMU, and the build took 55 minutes on a desktop.
 
 ## Configuration
 

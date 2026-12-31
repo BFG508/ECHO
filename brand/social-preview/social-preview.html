@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ECHO social preview</title>
+<!-- Source of .github/assets/social-preview.png. render.mjs turns it into the PNG. -->
+<style>
+  @font-face { font-family: "Atkinson Next"; src: url("../../app/public/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; }
+  html, body { margin: 0; width: 1280px; height: 640px; background: #111614; overflow: hidden; }
+  svg { display: block; }
+  text { font-family: "Atkinson Next"; }
+</style>
+</head>
+<body>
+<svg id="art" xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#111614"/>
+  <g transform="translate(162 196) scale(2.16)">
+    <path fill="none" stroke="#67c9a5" stroke-width="9" d="M-20,-6V-24A20,20 0 0 1 13,-39.2"/>
+    <path fill="none" stroke="#22392f" stroke-width="9" d="M13,-39.2A20,20 0 0 1 20,-24V-6"/>
+    <path fill="#eef2ef" fill-rule="evenodd" d="M-26,-8H26A11,11 0 0 1 37,3V39A11,11 0 0 1 26,50H-26A11,11 0 0 1 -37,39V3A11,11 0 0 1 -26,-8ZM-14,3H14V11.5H-5.5V16.8H9V25.3H-5.5V30.5H14V39H-14Z"/>
+    <path fill="#f2a93b" d="M16.5,-40.7L18,-52L19.5,-40.7ZM19.6,-40.7L24.4,-43.4L21.7,-38.6ZM21.7,-38.5L33,-37L21.7,-35.5ZM21.7,-35.4L24.4,-30.6L19.6,-33.3ZM19.5,-33.3L18,-22L16.5,-33.3ZM16.4,-33.3L11.6,-30.6L14.3,-35.4ZM14.3,-35.5L3,-37L14.3,-38.5ZM14.3,-38.6L11.6,-43.4L16.4,-40.7Z"/>
+    <circle cx="18" cy="-37" r="5.5" fill="#ffe9bd"/>
+  </g>
+  <text x="292" y="164" font-size="128" font-weight="700" fill="#eef2ef">ECHO</text>
+  <text x="296" y="214" font-size="30" font-weight="500" fill="#9aa7a0" letter-spacing="0.5"><tspan fill="#67c9a5" font-weight="800">E</tspan>phemeral <tspan fill="#67c9a5" font-weight="800">C</tspan>ryptographic <tspan fill="#67c9a5" font-weight="800">H</tspan>andoff <tspan fill="#67c9a5" font-weight="800">O</tspan>nline</text>
+  <text x="296" y="272" font-size="38" font-weight="500" fill="#eef2ef">Encrypted messages that delete themselves</text>
+  <text x="296" y="312" font-size="22" font-weight="400" fill="#9aa7a0">Rust, TypeScript and SQLite. The key never reaches the server.</text>
+  <g id="trace"></g>
+</svg>
+<script>
+  // Four echoes that fade. The first bar, in amber, is the present moment.
+  const g = document.getElementById('trace');
+  const ns = 'http://www.w3.org/2000/svg';
+  const cy = 492, step = 10.6, groups = 4, groupWidth = 319, bars = 30;
+  for (let k = 0; k < groups; k++) {
+    const peak = 232 * Math.pow(0.6, k);
+    const opacity = [1, 0.75, 0.5, 0.3][k];
+    for (let i = 0; i < bars; i++) {
+      const x = 10 + k * groupWidth + i * step;
+      const h = Math.max(3, peak * Math.exp(-i / 8));
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', x); line.setAttribute('x2', x);
+      line.setAttribute('y1', cy - h / 2); line.setAttribute('y2', cy + h / 2);
+      line.setAttribute('stroke', k === 0 && i === 0 ? '#f2a93b' : '#67c9a5');
+      line.setAttribute('stroke-opacity', k === 0 && i === 0 ? 1 : opacity);
+      line.setAttribute('stroke-width', 4);
+      line.setAttribute('stroke-linecap', 'round');
+      g.appendChild(line);
+    }
+  }
+</script>
+</body>
+</html>
